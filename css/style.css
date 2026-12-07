@@ -326,3 +326,9 @@ body.hide-build #bizRow { display: none; }
   .stat.heat .meter { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .tile.coachme { animation: none; outline: 2px solid #fff; } }
+
+/* round 3 */
+.lbl.far { opacity: 0; transition: opacity .2s; }
+#news .item { grid-template-columns: auto 1fr; }
+#sendPanel { width: 290px; }
+#sendPanel .bizBtn .nm { overflow: visible; }

@@ -244,7 +244,7 @@
       { opacity: 0, transform: 'translate(-50%,-70%) scale(.9)' },
     ], { duration: ms, delay: delay || 0, easing: 'ease-out' }));
   }
-  const isUpset = ev => ev.roll && (ev.type === 'capture' ? ev.roll.winP < 0.5 : ev.roll.winP >= 0.5);
+  const isUpset = ev => ev.roll && (ev.type === 'capture' ? ev.roll.winP < 0.35 : ev.roll.winP >= 0.65); // real long shots only
   function upset(ui, ev, delay) {
     if (!isUpset(ev)) return;
     floater(ui.tileEl(ev.to), `UPSET! ${Math.round(ev.roll.winP * 100)}%`, '#f0b83a', { big: true, delay: delay + 250, ms: 1300, rise: 46, dy: -10 });
