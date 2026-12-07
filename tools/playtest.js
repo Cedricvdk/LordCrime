@@ -11,7 +11,7 @@
 //  Profiles (how the bot plays — different people, different screens):
 //    grabber  hires on the front line, attacks anything >= 55%, bribes at heat 6
 //    newbie   timid: only attacks >= 80%, hires one goon at a time, never bribes
-//    builder  economy first: builds rackets/fronts inside its turf, bribes at heat 4
+//    builder  economy first: builds rackets/safehouses inside its turf, bribes at heat 4
 //
 //  --fresh   wipe localStorage first (a true first-time player)
 //  Output: DIR/NN-name.png screenshots and DIR/log.json (per-night state,
@@ -24,12 +24,12 @@ const { chromium } = require('playwright');
 
 const arg = (k, d) => { const a = process.argv.find(x => x.startsWith('--' + k + '=')); return a ? a.split('=')[1] : (process.argv.includes('--' + k) ? true : d); };
 const OUT = path.resolve(arg('out', '/tmp/turf-playtest'));
-const NIGHTS = +arg('nights', 6), SEED = arg('seed', '42'), DIFF = arg('diff', 'normal');
+const NIGHTS = +arg('nights', 6), SEED = arg('seed', '42'), DIFF = arg('diff', null); // no --diff: keep what the start card preselects (Easy on a first game)
 const W = +arg('w', 1366), H = +arg('h', 768);
 const PROFILES = {
   grabber: { minWin: 0.55, bribeAt: 6, hireBig: 20, hireMin: 8, build: null },
   newbie:  { minWin: 0.80, bribeAt: 99, hireBig: 999, hireMin: 10, build: null },
-  builder: { minWin: 0.65, bribeAt: 4, hireBig: 30, hireMin: 14, build: ['k', 'f'] },
+  builder: { minWin: 0.65, bribeAt: 4, hireBig: 30, hireMin: 14, build: ['k', 's'] },
 };
 const PROF_NAME = arg('profile', 'grabber'), PROF = PROFILES[PROF_NAME] || PROFILES.grabber;
 const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html');
@@ -57,7 +57,7 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html');
   await shot('start', 'start card, as a first-time player sees it');
 
   // difficulty + seed, then start
-  const diffBtn = await page.$(`[data-diff="${DIFF}"]`); if (diffBtn) await diffBtn.click();
+  if (DIFF) { const diffBtn = await page.$(`[data-diff="${DIFF}"]`); if (diffBtn) await diffBtn.click(); }
   await page.fill('#seedIn', String(SEED));
   await page.click('#ovGo');
   await page.waitForTimeout(600);
