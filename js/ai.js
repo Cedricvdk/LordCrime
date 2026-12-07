@@ -253,7 +253,7 @@
       // rackets only deep inside your turf: a racket on the front is a gift of $8 to a rival
       const deep = !Engine.neighbors(s, t.id).some(n => s.tiles[n].owner !== pid && Engine.neighbors(s, n).some(m => { const o = s.tiles[m].owner; return o >= 0 && o !== pid; }));
       if (inc && !exposed && deep) consider(t, 'racket', inc * (B.racket.incomeMult - 1) * left * keepP * (1 - ctx.raidP * 0.5));
-      consider(t, 'front', (B.front.income * left + B.front.heatDecay * left * 0.2) * keepP + (ctx.me.heat >= 5 ? 3 : 0));
+      if (B.front) consider(t, 'front', (B.front.income * left + B.front.heatDecay * left * 0.2) * keepP + (ctx.me.heat >= 5 ? 3 : 0));
       if (exposed && threat) {
         const v = ctx.me.hq === t.id ? 60 : incomeOfTile(s, t) * 4 + (t.id === s.contract ? 20 : 0) + cutLoss(s, pid, t.id) * 2;
         const now = Engine.fightOdds(s, threat, t.goons, Engine.defBonus(s, t), 0).winP;

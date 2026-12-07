@@ -263,8 +263,8 @@
     paperEl.classList.toggle('quiet', quiet && ev.contract < 0);
     const s = ui.state, en = s && s.cfg.eras, firstOfEra = !!(en && ev.night > 1 && (ev.night - 1) % en.nights === 0);
     const eraLine = firstOfEra ? `<div class="era">A NEW ERA: ${String(en.names[ev.era] || '').toUpperCase()}</div>` : '';
-    const ct = ev.contract >= 0 ? `<div class="next">📜 A contract is out on the marked block — hold it at dawn</div>` : '';
-    paperEl.innerHTML = eraLine + `<div class="mast">THE NIGHT EDITION · NIGHT ${ev.night}</div><div class="head">${quiet ? e.label : e.label.toUpperCase() + '!'}</div><div class="sub">${e.text}</div>${ct}<div class="next">Tomorrow: ${n.label}</div>`;
+    const ct = ev.contract >= 0 ? `<div class="next">📜 Contract on the marked block. Hold it at dawn.</div>` : '';
+    paperEl.innerHTML = eraLine + `<div class="mast">THE NIGHT EDITION · NIGHT ${ev.night}</div><div class="head">${quiet ? e.label : e.label.toUpperCase()}</div><div class="sub">${e.text}</div>${ct}<div class="next">Tomorrow: ${n.label}</div>`;
     const ms = ui.fast ? 900 : quiet && !eraLine && !ct ? 1500 : 2600;
     if (paperEl._a) paperEl._a.cancel();
     paperEl._a = anim(paperEl, reduced() ? [{ opacity: 0 }, { opacity: 1, offset: 0.1 }, { opacity: 1, offset: 0.85 }, { opacity: 0 }] : [
@@ -282,7 +282,7 @@
     turnStart(ev, ui) {
       if (ev.pid !== HUMAN) return;
       const s = ui.state;
-      banner('YOUR NIGHT', s.players[HUMAN].color, false, 1300);
+      if (s.night <= 1) banner('YOUR NIGHT', s.players[HUMAN].color, false, 1300); // only the first time: after that it just covers the board
       if (ev.income > 0) { floater($('cash'), `+$${ev.income}`, 'var(--win)', { delay: 250, dy: 14, rise: 22 }); sfx('clink', 0.8); }
       if (ev.bonus > 0) { floater($('cash'), `📦 +$${ev.bonus}`, '#ffe9a6', { delay: 700, dy: 14, rise: 30 }); sfx('coin'); }
     },

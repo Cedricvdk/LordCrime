@@ -1,6 +1,6 @@
 # TURF (v4)
 
-A 30-minute mob-boss strategy game. You play against three AI bosses in a generated city of winding streets. Paint the city in your colour, build a criminal economy, and outscore your rivals over three eras.
+A 30-minute mob-boss strategy game. You play against three AI bosses in a generated city of winding streets. Take it block by block and outscore your rivals over three eras.
 
 - **Play:** open `index.html` in a browser. No build step and no installs. The older v3 (10×10 grid, about 15 minutes) is still playable at `archive/v3/index.html`.
 - **Rules:** click **📖 How to play** on the start screen for an illustrated guide, press `H` in the game, or read [docs/DESIGN.md](docs/DESIGN.md).
@@ -19,14 +19,14 @@ A 30-minute mob-boss strategy game. You play against three AI bosses in a genera
 ## Controls
 | Key | Action |
 |---|---|
-| Click your block, then a neighbour | Send goons (win % shown) |
+| Left-click your block | Select it |
+| Right-click a glowing neighbour | Send goons (win % shown) |
 | Wheel or `+` / `−` | Change how many goons to send |
 | `R` / `Shift+R` | Hire 1 / 5 goons |
-| `K` / `S` / `F` | Build a racket, safehouse or front |
-| `B` | Bribe (heat back to 0) |
+| `K` / `S` | Build a racket or safehouse |
+| `B` | Bribe (−4 heat) |
 | `U` or `Ctrl+Z` | Undo (not after a fight) |
 | `Space` | End the night (hold it to fast-forward rivals) |
-| `Shift`+click | Switch to another of your blocks |
 | `M` | Mute |
 | `H` | Rules |
 | `Esc` | Deselect |

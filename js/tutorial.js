@@ -97,11 +97,11 @@
     for (let i = 0; i < H.max; i++) meter += `<rect x="${120 + i * 26}" y="30" width="20" height="38" rx="3" fill="${i < lit ? (i >= 7 ? '#c41d2b' : '#e0552d') : '#232a38'}"/>`;
     const heat = txt(60, 56, '🔥 HEAT', { weight: 900, size: 16, fill: '#ffb347' }) + meter
       + txt(120 + H.max * 26 + 30, 56, `${lit} heat = ${Math.round(lit * H.raidChancePerHeat * 100)}% raid`, { anchor: 'start', size: 15, fill: '#ff4d5a', weight: 800 })
-      + txt(140, 120, `Take a block +${H.takeNeutral}`, { size: 14 }) + txt(140, 142, `Hit a rival +${H.hitRival}`, { size: 14 }) + txt(140, 164, `Hit an HQ +${H.hitHQ}`, { size: 14 })
+      + (H.takeNeutral ? txt(140, 120, `Take a block +${H.takeNeutral}`, { size: 14 }) : txt(140, 120, 'Grabbing empty blocks: no heat', { size: 14, fill: '#8a8f9c' })) + txt(140, 142, `Hit a rival +${H.hitRival}`, { size: 14 }) + txt(140, 164, `Hit an HQ +${H.hitHQ}`, { size: 14 })
       + arrow(250, 140, 300, 140)
       + txt(430, 112, '🚨 A raid:', { size: 15, weight: 800, fill: '#ff4d5a' })
       + txt(430, 134, `halves your ${H.raidStacks} biggest crews`, { size: 14 }) + txt(430, 156, `and shuts ${H.raidRackets} rackets`, { size: 14 })
-      + txt(280, 195, `Cool down: −${H.decay} every night · 🚓 precincts · 🏛 fronts · Bribe $${H.bribeCost}`, { fill: '#3ee07a', size: 14 });
+      + txt(280, 195, `Heat falls ${H.decay} a night. 🚓 Precincts and a $${H.bribeCost} bribe cool it faster.`, { fill: '#3ee07a', size: 14 });
 
     // 8. eras and points
     let eras = '';
@@ -123,34 +123,35 @@
       { t: 'Blocks and goons', pic: svg(block({ x: 60, y: 20, w: 150, h: 120, fill: YOU, icon: '🎩', goons: c.start.hqGoons, label: 'your HQ' })
           + block({ x: 212, y: 30, w: 120, h: 100, fill: YOU, icon: '🏚', goons: 2, label: 'your block' })
           + block({ x: 350, y: 30, w: 130, h: 100, fill: GREY, icon: '🏪', goons: T.shop.locals, label: 'neutral: locals defend' }), 175),
-        p: `The number on a block is its <b>goons</b> (your crew). Your <b>🎩 HQ</b> is your home base and defends with +${K.hqBonus}. Press <kbd>R</kbd> to hire a goon for $${c.economy.recruitCost}. ${K.keepOne ? 'The last goon on a block always stays to <b>hold the corner</b>.' : ''}` },
+        p: `The number on a block is its <b>goons</b> (your crew). Your <b>🎩 HQ</b> defends with +${K.hqBonus}. Press <kbd>R</kbd> to hire a goon for $${c.economy.recruitCost}. ${K.keepOne ? 'The last goon on a block always stays to <b>hold the corner</b>.' : ''}` },
       { t: 'Take a block', pic: svg(fight, 200),
-        p: `<b>Click your block, then a glowing neighbour.</b> You roll goons sent + 🎲, they roll defenders + 🎲. The popup shows your exact <b style="color:#3ee07a">WIN %</b> before you commit; scroll the mouse wheel to send more. Win by ${K.momentumMargin}+ and your crew is <b>🔥 on a roll</b>: it can attack again.` },
+        p: `<b>Left-click your block, then right-click a glowing neighbour.</b> You roll goons sent + 🎲, they roll defenders + 🎲. The popup shows your <b style="color:#3ee07a">WIN %</b> before you commit. Scroll to send more. Win by ${K.momentumMargin}+ and your crew is <b>🔥 on a roll</b>: it can attack again.` },
       { t: 'Make money', pic: svg(money, 175),
-        p: `Each night, every block <b>connected to your HQ</b> pays you. A block that a rival cuts off (striped) pays nothing, so <b>cut your rivals off</b> too! Spend cash on goons and businesses.` },
+        p: `Each night, every block <b>connected to your HQ</b> pays you. A block a rival cuts off (striped) pays nothing, so <b>cut your rivals off</b> too. Spend cash on goons and businesses.` },
       { t: 'One business per block',
         pic: `<div class="tut-biz">
           <div><i class="neonmark">$</i><b>Racket</b><span>$${B.racket.cost}</span><em>${B.racket.incomeMult}× income. Whoever takes the block loots $${B.racket.loot}.</em><kbd>${B.racket.key}</kbd></div>
           <div><i>🛡</i><b>Safehouse</b><span>$${B.safehouse.cost}</span><em>+${B.safehouse.defense} defence. Hard to take.</em><kbd>${B.safehouse.key}</kbd></div>
-          <div><i>🏛</i><b>Front</b><span>$${B.front.cost}</span><em>+$${B.front.income} a night and −${B.front.heatDecay} heat. Looks legit.</em><kbd>${B.front.key}</kbd></div></div>`,
-        p: `Pick one of your blocks and press a key. <b>Money, muscle or cover</b>: that choice is the heart of your economy.` },
+          ${B.front ? `<div><i>🏛</i><b>Front</b><span>$${B.front.cost}</span><em>+$${B.front.income} a night and −${B.front.heatDecay} heat.</em><kbd>${B.front.key}</kbd></div>` : ''}</div>`,
+        p: `Select one of your blocks and press a key. Money or muscle: a racket pays double but gets looted when the block falls.` },
       { t: 'Special blocks', pic: svg(specials, 200),
-        p: `Fight over the good stuff: casinos pay the most, docks give cheap goons, and owning a precinct keeps the cops off you. Bridges are <b>chokepoints</b>: hold one and you hold the river.` },
+        p: `Casinos pay the most, docks sell cheap goons and a precinct cools your heat. Bridges are <b>chokepoints</b> over the river.` },
       { t: 'Watch your heat', pic: svg(heat, 205),
-        p: `Fighting draws the cops. When you end the night, your <b>heat</b> is your raid chance (${Math.round(H.raidChancePerHeat * 100)}% a point). Press <kbd>B</kbd> to <b>bribe</b> once a night and wipe it clean.` },
+        p: `Hitting rivals adds heat. When you end the night, the cops raid you with the chance shown up top (${Math.round(H.raidChancePerHeat * 100)}% per heat point). Press <kbd>B</kbd> to <b>bribe</b> once a night: −${H.bribeAmount} heat.` },
       { t: 'Score points', pic: svg(score, 205),
         p: `${E.count} eras of ${E.nights} nights. At each era's end you score for <b>turf</b> and for <b>income</b>, so a rich boss can beat a big one. Extra ★: 📜 contracts (+${ce.points}★ and $${ce.cash}) and taking a rival 🎩 HQ (+${c.hqFall.points}★). <b>Or own ${pct}% of the city and win on the spot.</b>` },
       { t: 'Cheat sheet',
         pic: `<div class="tut-keys">
-          <span><kbd>click</kbd> + <kbd>click</kbd></span><em>your block, then a neighbour: attack or move</em>
+          <span><kbd>left-click</kbd></span><em>select your block</em>
+          <span><kbd>right-click</kbd></span><em>attack or move to a glowing block</em>
           <span><kbd>wheel</kbd> <kbd>+</kbd> <kbd>−</kbd></span><em>send more or fewer goons</em>
           <span><kbd>R</kbd> <kbd>Shift+R</kbd></span><em>hire 1 or 5 goons</em>
-          <span><kbd>K</kbd> <kbd>S</kbd> <kbd>F</kbd></span><em>build a racket, safehouse or front</em>
-          <span><kbd>B</kbd></span><em>bribe the cops</em>
+          <span><kbd>K</kbd> <kbd>S</kbd></span><em>build a racket or safehouse</em>
+          <span><kbd>B</kbd></span><em>bribe the cops (−${H.bribeAmount} heat)</em>
           <span><kbd>U</kbd></span><em>undo (not after a fight)</em>
           <span><kbd>Space</kbd></span><em>end the night</em>
           <span><kbd>H</kbd></span><em>rules, any time</em></div>`,
-        p: `<b>Tip:</b> take neutral blocks first, keep your HQ guarded, and read the 📰 street news: it tells you tomorrow's event a night ahead.` },
+        p: `<b>Tip:</b> take neutral blocks first, keep your HQ guarded, and read the 📰 street news for tomorrow's event.` },
     ];
   }
 

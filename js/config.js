@@ -51,34 +51,33 @@
 
     // One business per block: the economy-vs-strength choice.
     business: {
-      racket:    { label: 'Racket',    key: 'K', cost: 8, incomeMult: 2, loot: 8, text: '2× income · whoever takes it loots $8 · raids shut it' },
+      racket:    { label: 'Racket',    key: 'K', cost: 8, incomeMult: 2, loot: 8, text: '2× income. Raids shut it, and whoever takes the block loots $8.' },
       safehouse: { label: 'Safehouse', key: 'S', cost: 6, defense: 2, text: '+2 defence' },
-      front:     { label: 'Front',     key: 'F', cost: 6, income: 1, heatDecay: 1, text: '+$1 a night · −1 heat a night (legit cover)' },
     },
 
     heat: {
       max: 10,
       raidChancePerHeat: 0.04,     // end of your night: raid chance = heat x this
-      takeNeutral: 1,
+      takeNeutral: 0,              // grabbing unowned blocks is quiet; heat comes from hitting rivals
       hitRival: 2,
       hitHQ: 3,
-      decay: 2,                    // per night (+ precincts / fronts you own)
+      decay: 2,                    // per night (+ precincts you own)
       raidStacks: 3,               // a raid halves your N biggest crews
       raidRackets: 2,              // ...and shuts down your N richest rackets
       raidResetTo: 2,
       bribeCost: 5,                // pay off the cops once a night...
-      bribeAmount: 10,             // ...and your heat is wiped clean
+      bribeAmount: 4,              // ...and your heat drops by this much
       bribesPerNight: 1,
     },
 
     // Street news: one event per night, announced a night ahead. weight = [era1, era2, era3]
     // (the deck escalates). Modifiers: attackBonus, heatMult, incomeMult, fedsRaid, contract.
     events: [
-      { id: 'quiet',     weight: [4, 2, 1], label: 'Quiet night', text: 'Nothing special on the streets.' },
+      { id: 'quiet',     weight: [4, 2, 1], label: 'Quiet night', text: 'Nothing moving tonight.' },
       { id: 'contract',  weight: [3, 3, 2], label: 'Contract',    text: 'Whoever holds the marked block at dawn collects $10 and 1 point.', contract: { cash: 10, points: 1 } },
-      { id: 'boom',      weight: [2, 2, 1], label: 'Boom times',  text: 'Money flows: all income +50%.', incomeMult: 1.5 },
+      { id: 'boom',      weight: [2, 2, 1], label: 'Boom times',  text: 'The money is flowing. All income +50%.', incomeMult: 1.5 },
       { id: 'gangwar',   weight: [1, 2, 3], label: 'Gang war',    text: 'Blood in the streets: +1 to every attack roll.', attackBonus: 1 },
-      { id: 'crackdown', weight: [1, 2, 2], label: 'Crackdown',   text: 'Cops on every corner: all heat gained is doubled.', heatMult: 2 },
+      { id: 'crackdown', weight: [1, 2, 2], label: 'Crackdown',   text: 'Cops on every corner. Heat gains are doubled.', heatMult: 2 },
       { id: 'feds',      weight: [0, 1, 2], label: 'The Feds',    text: 'At dawn the Feds raid whoever has the most heat.', fedsRaid: true },
     ],
 
