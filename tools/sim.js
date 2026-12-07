@@ -13,7 +13,7 @@ const BASE = require(path.join(__dirname, '../js/config.js'));
 
 const args = process.argv.slice(2), flags = {}, pos = [];
 for (const a of args) { const m = a.match(/^--([^=]+)(?:=(.*))?$/); if (m) flags[m[1]] = m[2] == null ? true : m[2]; else pos.push(a); }
-const GAMES = +(pos[0] || 200), SEED0 = pos[1] != null ? +pos[1] : 12345;
+const GAMES = +(pos[0] || 200), SEED0 = flags.seed != null ? +flags.seed : pos[1] != null ? +pos[1] : 12345;
 
 const cfg = JSON.parse(JSON.stringify(BASE));
 if (flags.override) for (const kv of flags.override.split(',')) {

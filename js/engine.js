@@ -108,7 +108,7 @@
     let gross = pay.reduce((sum, t) => sum + tileIncome(s, t, roll), 0);
     if (ev.incomeMult) gross = Math.floor(gross * ev.incomeMult);
     // Payroll: every block past overheadFrom costs overhead $ a night (anti-snowball)
-    const n = owned(s, pid).length, e = cfg.economy;
+    const n = owned(s, pid).length, e = cfg.economy; // all blocks count: paying-only payroll was tried (round 5) and let seat 1 snowball again (41%)
     const payroll = e.overheadFrom ? Math.max(0, n - e.overheadFrom) * (e.overhead || 1) : 0;
     const net = Math.max(0, gross - payroll);
     return { gross, payroll, net, paying: pay.length };
