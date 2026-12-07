@@ -10,25 +10,20 @@ Sources: `docs/feedback-r4.md` (critic) and `docs/research-r2.md` (comparable ga
 |---|---|
 | "Risk on a square grid", symmetric blockades, an inorganic city | A generated **district graph** of irregular blocks with 2–8 neighbours each. A river with bridges gives natural chokepoints. HQs are placed by a fairness check instead of mirroring (Small World and Risk-style region maps). |
 | The early game is solitaire | **Docks** (cheap goons) sit halfway between neighbouring HQs. **Contracts** mark a block that sits between two bosses. Both create contact from night 2–3 (Dune: Imperium's revealed stakes). |
-| Aggression gains the most | **Era scoring** ranks turf AND income. A raid shuts down rackets, so aggression draws heat. Several ways to win, with conquest not the only one (Northgard). |
-| The player needs economic vs strength choices | **One business per block:** racket (income, but looted when the block is taken), or safehouse (defence). Fronts were cut in round 5: they made no measurable difference. The **precinct** can be taken to buy the cops. |
+| Aggression gains the most | **Era scoring** ranks turf AND income. Payroll taxes big turf, and the **Feds** raid whoever owns the most blocks. Several ways to win, with conquest not the only one (Northgard). |
+| The player needs economic vs strength choices | **Rackets:** double income, but looted when the block is taken. Fronts (round 5), and safehouses, precincts and personal heat (round 6) were cut: they made no measurable difference and cost rules to learn. |
 | A 30-minute game, more depth | Three eras of 8 nights, an escalating event deck, and an HQ that **falls** rather than knocking a boss out (an escalating ages structure, as in Blood Rage). |
 
 ## Core loop (one night)
 1. **Collect.** Income from blocks connected to your HQ. Casinos pay 2d6−2. Payroll costs $4 a night for every block past 16.
 2. **Spend.**
-   - Hire goons: $3 each, or $2 at the docks.
-   - Build a business: racket $8 or safehouse $6.
-   - Bribe once a night: $5 for −4 heat.
+   - Hire goons: $3 each.
+   - Build a racket: $8.
 3. **Move and hit.**
-   - **The fight:** attack = goons sent + d6, defence = defenders + bonus + d6 (HQ +6, safehouse +2). You win only with a higher total; the odds are shown before you commit.
+   - **The fight:** attack = goons sent + d6, defence = defenders + bonus + d6 (HQ +6). You win only with a higher total; the odds are shown before you commit.
    - **Hold the corner:** the last goon never leaves its block.
    - **On a roll:** win by 4 or more and your crew can strike again.
-4. **Heat.**
-   - Taking an empty block costs nothing, hitting a rival +2, hitting an HQ +3, and taking a precinct +3.
-   - When your night ends, the raid chance is heat × 4%. A raid halves your 3 biggest crews and shuts your 2 richest rackets.
-   - Heat falls by 2 a night, plus 2 for each precinct you own.
-5. **Dawn.** The Feds raid, contracts pay out, eras are scored, and the next street news arrives (announced a night ahead, escalating by era).
+4. **Dawn.** The Feds raid (only on a Feds night, announced a night ahead): the boss with the most blocks loses half of each of its 3 biggest crews, and its 2 richest rackets shut. Then contracts pay out, eras are scored, and the next street news arrives (announced a night ahead, escalating by era).
 
 ## Winning
 - **End of each era (nights 8, 16, 24):** points for turf rank (5/3/1/0) and income rank (4/2/1/0).
