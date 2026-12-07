@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TURF</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/fx.css">
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <div class="brand">TURF</div>
+    <div class="stat" id="night" title="Three eras of 8 nights. Points are scored at the end of each era.">Era <b>1</b></div>
+    <div class="stat" id="cash" title="Your cash, and what your HQ-connected blocks pay at the start of your next night">$<b>0</b> <span class="sub">(+0)</span></div>
+    <div class="stat heat" id="heat" title="">
+      <span class="lbl">Heat</span>
+      <div class="meter" id="heatMeter"></div>
+      <span class="sub" id="heatTxt"></span>
+    </div>
+    <button id="bribeBtn" class="btn" title="B">Bribe</button>
+    <button id="undoBtn" class="btn ghost" title="Undo your last action this night (U / Ctrl+Z)">↶ Undo</button>
+    <div class="spacer"></div>
+    <button id="helpBtn" class="btn ghost" title="How to play (H)">?</button>
+    <button id="endBtn" class="btn big" title="Space">End Night ▸</button>
+  </header>
+
+  <div id="turfbar" title="Share of the walkable city. Reach the marker to win outright.">
+    <div id="turfSegs"></div>
+    <div id="turfMark"><span></span></div>
+  </div>
+
+  <main id="main">
+    <div id="boardWrap">
+      <div id="board"></div>
+      <div id="sendPanel" class="hidden">
+        <div class="ptitle" id="pTitle"></div>
+        <div class="row send"><button data-a="less">−</button><span id="sendTxt">send 0/0</span><button data-a="more">+</button></div>
+        <div class="row"><button data-a="hire1" id="hire1">+1 goon $3</button><button data-a="hire5" id="hire5">+5</button></div>
+        <div class="row biz" id="bizRow"></div>
+      </div>
+      <div id="tip" class="hidden"></div>
+      <div id="banner" class="hidden"></div>
+    </div>
+    <aside id="side">
+      <section id="news"></section>
+      <section id="rivals"></section>
+      <button id="skipBtn" class="btn hidden" title="Hold Space to fast-forward">Skip ▸▸</button>
+      <section id="log"></section>
+      <div id="legend"></div>
+    </aside>
+  </main>
+
+  <footer id="hint">Loading…</footer>
+</div>
+
+<div id="overlay" class="hidden">
+  <div class="card" id="card"></div>
+</div>
+
+<script src="js/config.js"></script>
+<script src="js/citygen.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/fx.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>

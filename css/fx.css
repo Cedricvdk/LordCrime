@@ -1,0 +1,105 @@
+/* TURF fx — styles for js/fx.js (juice layer). Loaded after style.css. The board is SVG: no box-shadow, use filters/strokes. */
+
+/* old colour that slides out on capture (a clipped clone of .body) */
+.tile .fx-old { pointer-events: none; }
+
+/* floating text / tokens live in fixed screen space */
+.fx-float { position: fixed; z-index: 60; pointer-events: none; white-space: nowrap; font-family: var(--font); font-weight: 900; font-size: 18px; letter-spacing: .5px; text-shadow: 0 2px 0 rgba(0,0,0,.7), 0 0 8px rgba(0,0,0,.8); transform: translate(-50%,-50%); }
+.fx-float.big { font-size: 30px; }
+.fx-token { position: fixed; z-index: 55; pointer-events: none; border-radius: 50%; box-shadow: 0 0 0 2px rgba(255,255,255,.85), 0 3px 8px rgba(0,0,0,.6); }
+
+/* pops / hits (labels are SVG groups; text scales around itself) */
+.lbl text { transform-box: fill-box; transform-origin: center; }
+.lbl.fx-pop .count, .tile.fx-pop .body { animation: fxPop .35s ease-out; }
+@keyframes fxPop { 40% { transform: scale(1.3); filter: brightness(1.5); } }
+.tile.fx-repel { animation: fxRepel .42s ease-in-out; }
+@keyframes fxRepel {
+  0% { filter: brightness(1.8) sepia(1) saturate(6) hue-rotate(-40deg); }
+  20% { transform: translateX(-.12px); } 40% { transform: translateX(.12px); }
+  60% { transform: translateX(-.07px); } 80% { transform: translateX(.04px); }
+  100% { filter: none; transform: none; }
+}
+.tile.fx-flash { animation: fxFlash .42s ease-out; }
+@keyframes fxFlash { 0% { filter: brightness(1.8) sepia(1) saturate(6) hue-rotate(-40deg); } }
+
+/* raid siren: red/blue tint, 3 cycles at ~3Hz */
+.tile.fx-siren .body { animation: fxSiren 1s steps(1) both; }
+@keyframes fxSiren {
+  0%, 33.3%, 66.6% { fill: #a3202b; }
+  16.6%, 50%, 83.3% { fill: #2245a8; }
+}
+
+/* board-wide */
+#board.fx-dusk { animation: fxDusk .7s ease-in-out; }
+@keyframes fxDusk { 40% { filter: brightness(.62) saturate(.8); } }
+#boardWrap.fx-shake { animation: fxShake .32s ease-out; }
+#boardWrap.fx-shake-big { animation: fxShake .52s ease-out; --amp: 9px; }
+@keyframes fxShake {
+  15% { transform: translate(calc(var(--amp, 5px) * -1), 2px); } 30% { transform: translate(var(--amp, 5px), -2px); }
+  45% { transform: translate(calc(var(--amp, 5px) * -.6), 1px); } 60% { transform: translate(calc(var(--amp, 5px) * .4), 0); }
+  80% { transform: translate(-1px, 0); }
+}
+
+/* heat meter */
+#heatMeter.fx-heatup { animation: fxHeatUp .5s ease-out; }
+@keyframes fxHeatUp { 30% { filter: brightness(1.6); transform: scale(1.08); } }
+#heatMeter.fx-cool { animation: fxCool .7s ease-out; }
+@keyframes fxCool { 0% { filter: hue-rotate(170deg) brightness(1.5); box-shadow: 0 0 12px #6ec9ff; } 100% { filter: none; box-shadow: none; } }
+
+/* banner ("YOUR NIGHT", "MAMA ROSA'S HQ FALLS", "RAID") */
+.fx-banner { position: absolute; z-index: 16; left: 0; right: 0; top: 44%; pointer-events: none; text-align: center; padding: 8px 0; opacity: 0;
+  font-weight: 900; font-style: italic; letter-spacing: 4px; font-size: clamp(18px, 2.2vw, 30px); color: #fff; white-space: nowrap; overflow: hidden;
+  background: linear-gradient(90deg, transparent, rgba(5,7,11,.85) 20%, rgba(5,7,11,.85) 80%, transparent);
+  border-top: 3px solid var(--pc); border-bottom: 3px solid var(--pc); text-shadow: 0 0 16px var(--pc), 0 2px 0 #000; }
+.fx-banner.big { font-size: clamp(24px, 3vw, 44px); top: 40%; color: var(--pc); text-shadow: 0 0 24px var(--pc), 0 3px 0 #000; letter-spacing: 5px; }
+.fx-banner.go { animation: fxBanner 1.8s cubic-bezier(.2,.8,.2,1) forwards; }
+@keyframes fxBanner {
+  0% { opacity: 0; transform: translateX(-40%) skewX(-12deg); }
+  14% { opacity: 1; transform: none; }
+  78% { opacity: 1; transform: translateX(2%); }
+  100% { opacity: 0; transform: translateX(30%) skewX(-12deg); }
+}
+
+/* confetti */
+.fx-confetti { position: fixed; inset: 0; z-index: 101; pointer-events: none; overflow: hidden; }
+.fx-confetti i { position: absolute; top: -20px; display: block; border-radius: 2px; animation: fxFall 2.5s cubic-bezier(.3,.1,.6,1) forwards; }
+@keyframes fxFall { to { transform: translate(var(--dx), 105vh) rotate(var(--r)); } }
+.fx-confetti.glow { animation: fxGlow 2.4s ease-out forwards; box-shadow: inset 0 0 120px var(--pc); }
+@keyframes fxGlow { from { opacity: 1; } to { opacity: 0; } }
+
+/* ambient: your HQ outline breathes */
+.ol2.hq.mine { animation: fxBreathe 2.6s ease-in-out infinite; filter: url(#fGlow); }
+@keyframes fxBreathe { 0%, 100% { stroke-width: .07; stroke-opacity: .7; } 50% { stroke-width: .13; stroke-opacity: 1; } }
+
+#fxMute { font-family: var(--emoji); }
+
+/* ---------- dice, newspaper, rackets, on a roll ---------- */
+.fx-dice { position: fixed; z-index: 58; pointer-events: none; transform: translate(-50%,-50%); white-space: nowrap; text-align: center;
+  background: rgba(8,10,15,.92); border: 1px solid #3b465f; border-radius: 8px; padding: 2px 8px 3px; box-shadow: 0 6px 18px rgba(0,0,0,.7); font-family: var(--font); }
+.fx-dice .a, .fx-dice .d { font-family: "Segoe UI Symbol", "DejaVu Sans", var(--emoji); font-size: 30px; line-height: 1; text-shadow: 0 0 8px rgba(0,0,0,.9); }
+.fx-dice .vs { font-size: 12px; color: var(--dim); margin: 0 5px; vertical-align: 6px; font-weight: 700; }
+.fx-dice .tot { font-size: 13px; color: #c9d1e0; font-weight: 700; margin-top: -1px; }
+.fx-dice.won { border-color: #2c7a4b; }
+.fx-dice.lost { border-color: #8a2a33; }
+
+.fx-paper { position: absolute; z-index: 17; left: 50%; top: 6%; pointer-events: none; opacity: 0; width: min(78%, 440px); text-align: center;
+  background: #ece4cb; color: #17140d; padding: 8px 16px 10px; border-radius: 2px; font-family: Georgia, "Times New Roman", serif;
+  box-shadow: 0 14px 40px rgba(0,0,0,.75), inset 0 0 30px rgba(120,100,60,.25); }
+.fx-paper .era { font-family: var(--font); font-weight: 900; letter-spacing: 3px; font-size: 13px; color: #8a1d1d; margin-bottom: 3px; }
+.fx-paper .mast { font-size: 11px; letter-spacing: 4px; font-weight: 700; border-bottom: 3px double #17140d; padding-bottom: 3px; }
+.fx-paper .head { font-size: clamp(20px, 2vw, 30px); font-weight: 900; line-height: 1.05; margin: 4px 0 2px; letter-spacing: .5px; }
+.fx-paper .sub { font-size: 15px; font-style: italic; }
+.fx-paper .next { font-size: 11px; margin-top: 5px; color: #6b604a; letter-spacing: 1px; text-transform: uppercase; }
+.fx-paper.quiet .head { font-size: clamp(16px, 1.4vw, 20px); font-weight: 400; }
+
+.tile.fx-roll .body { animation: fxRoll .9s ease-out; }
+@keyframes fxRoll { 0% { filter: brightness(1.9) sepia(.6) saturate(3) hue-rotate(-20deg); } 100% { filter: none; } }
+.tile.fx-neon .body { animation: fxNeon .9s steps(1); }
+@keyframes fxNeon { 0%, 30%, 60% { filter: brightness(1.6) drop-shadow(0 0 .15px #ff4fd8); } 15%, 45% { filter: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  #boardWrap.fx-shake, #boardWrap.fx-shake-big, .ol2.hq.mine, .ol2.contract, .waves { animation: none; }
+  .tile.fx-repel { animation: fxFlash .42s ease-out; }
+  .fx-banner.go { animation-name: fxBannerFade; }
+  @keyframes fxBannerFade { 0%, 100% { opacity: 0; } 12%, 80% { opacity: 1; } }
+}

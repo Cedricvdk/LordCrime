@@ -1,0 +1,464 @@
+// =====================================================================
+//  TURF engine v4 — pure rules, no DOM. Works in the browser (window.Engine)
+//  and in node (require). Every mutation pushes events to state.events,
+//  which the UI / FX layer drains. Actions return {ok, reason?}.
+//
+//  The city is a graph of districts ("tiles") from js/citygen.js:
+//  tile = {id, cells, x, y, type, owner, goons, tired, biz}
+// =====================================================================
+(function (root) {
+  const CityGen = (typeof module !== 'undefined' && module.exports) ? require('./citygen.js') : root.CityGen;
+
+  // ---------- seeded RNG ----------
+  function rng(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // ---------- game ----------
+  function newGame(cfg, seed) {
+    KEEP1 = cfg.combat.keepOne ? 1 : 0;
+    seed = seed == null ? (Math.random() * 1e9) | 0 : seed;
+    const r = rng(seed);
+    const city = CityGen.generate(cfg, r);
+    const tiles = city.districts.map(d => ({
+      id: d.id, cells: d.cells, x: d.x, y: d.y, type: d.type,
+      owner: -1, goons: cfg.tiles[d.type].locals || 0, tired: 0, biz: null,
+    }));
+    const players = cfg.players.map((p, i) => ({
+      id: i, name: p.name, color: p.color, ai: p.ai,
+      cash: cfg.start.cash + ((cfg.start.seatCash || [])[i] || 0), heat: 0, alive: true, hq: city.hqs[i], points: 0,
+      eliminatedBy: -1, eliminatedNight: 0, bribes: 0,
+    }));
+    players.forEach(p => { const t = tiles[p.hq]; t.owner = p.id; t.goons = cfg.start.hqGoons; });
+    // unused HQ slots (fewer than 4 players) become tenements
+    city.hqs.slice(players.length).forEach(id => { tiles[id].type = 'tenement'; tiles[id].goons = cfg.tiles.tenement.locals; });
+
+    const s = {
+      cfg, seed, rand: r, tiles, players,
+      map: { cols: city.cols, rows: city.rows, cell: Array.from(city.cell) },
+      adj: city.adj,
+      night: 1, current: 0, over: false, winner: -1, winReason: '',
+      era: 0, event: 'quiet', nextEvent: 'quiet', contract: -1, nextContract: -1,
+      events: [], stats: players.map(() => ({ hits: 0, taken: 0, raids: 0, bribes: 0, recruited: 0, peakTiles: 1,
+        rolls: 0, upsets: 0, loots: 0, rackets: 0, builds: 0, hqTaken: 0, contracts: 0 })),
+    };
+    drawNext(s);
+    startTurn(s);
+    return s;
+  }
+
+  // ---------- helpers ----------
+  const neighbors = (s, id) => s.adj[id];
+  const passable = (s, t) => s.cfg.tiles[t.type].passable;
+  const owned = (s, pid) => s.tiles.filter(t => t.owner === pid);
+  // "Hold the corner": with combat.keepOne the last goon on a block never leaves it.
+  // (module-level so fresh(t) keeps its one-argument signature for ui/ai)
+  let KEEP1 = 0;
+  const fresh = t => Math.max(0, Math.min(t.goons - t.tired, t.goons - KEEP1));
+  const isHQ = (s, t) => t.owner >= 0 && s.players[t.owner].hq === t.id;
+  const biz = (s, t) => (t.biz ? s.cfg.business[t.biz] : null);
+
+  function defBonus(s, t) {
+    if (t.owner < 0) return 0;
+    return (isHQ(s, t) ? s.cfg.combat.hqBonus : 0) + ((biz(s, t) || {}).defense || 0);
+  }
+  function recruitCostAt(s, t) { return s.cfg.tiles[t.type].recruitCost || s.cfg.economy.recruitCost; }
+
+  function connectedSet(s, pid) {
+    const p = s.players[pid];
+    const set = new Set();
+    if (!p.alive || p.hq < 0) return set;
+    const q = [p.hq]; set.add(p.hq);
+    while (q.length) {
+      const id = q.pop();
+      for (const n of neighbors(s, id)) {
+        if (!set.has(n) && s.tiles[n].owner === pid) { set.add(n); q.push(n); }
+      }
+    }
+    return set;
+  }
+  function distances(s, from) {
+    const dist = new Array(s.tiles.length).fill(Infinity); dist[from] = 0; const q = [from];
+    while (q.length) { const a = q.shift(); for (const b of s.adj[a]) if (dist[b] === Infinity && passable(s, s.tiles[b])) { dist[b] = dist[a] + 1; q.push(b); } }
+    return dist;
+  }
+
+  // One block's income. roll=true -> actually roll dice tiles (casinos); otherwise the average.
+  function tileIncome(s, t, roll) {
+    const tt = s.cfg.tiles[t.type], b = biz(s, t);
+    let v = tt.income;
+    if (roll && tt.incomeDice) {
+      const [n, sides, plus] = tt.incomeDice;
+      v = plus; for (let i = 0; i < n; i++) v += 1 + Math.floor(s.rand() * sides);
+      v = Math.max(0, v);
+    }
+    if (b && b.incomeMult) v *= b.incomeMult;
+    if (b && b.income) v += b.income;
+    return v;
+  }
+  function incomeOf(s, pid, roll) {
+    const cfg = s.cfg, ev = curEvent(s);
+    const pay = cfg.economy.connectedOnly ? [...connectedSet(s, pid)].map(id => s.tiles[id]) : owned(s, pid);
+    let gross = pay.reduce((sum, t) => sum + tileIncome(s, t, roll), 0);
+    if (ev.incomeMult) gross = Math.floor(gross * ev.incomeMult);
+    // Payroll: every block past overheadFrom costs overhead $ a night (anti-snowball)
+    const n = owned(s, pid).length, e = cfg.economy;
+    const payroll = e.overheadFrom ? Math.max(0, n - e.overheadFrom) * (e.overhead || 1) : 0;
+    const net = Math.max(0, gross - payroll);
+    return { gross, payroll, net, paying: pay.length };
+  }
+
+  function heatForecast(s, pid) {
+    const h = s.cfg.heat, p = s.players[pid];
+    let extra = 0;
+    owned(s, pid).forEach(t => { extra += (s.cfg.tiles[t.type].heatDecay || 0) + ((biz(s, t) || {}).heatDecay || 0); });
+    const decay = h.decay + extra;
+    return { decay, delta: -decay, raidChance: raidChance(s, p.heat) };
+  }
+
+  const raidChance = (s, heat) => Math.max(0, Math.min(1, Math.min(heat, s.cfg.heat.max) * s.cfg.heat.raidChancePerHeat));
+  const eventById = (s, id) => s.cfg.events.find(e => e.id === id) || {};
+  const curEvent = s => eventById(s, s.event);
+  const bribeCost = s => Math.round(s.cfg.heat.bribeCost * (curEvent(s).bribeMult || 1));
+  const eraOf = (s, night) => Math.min(s.cfg.eras.count - 1, Math.floor((night - 1) / s.cfg.eras.nights));
+  const maxNights = s => s.cfg.eras.nights * s.cfg.eras.count;
+
+  // Draw tomorrow's event (era-weighted) and, for contracts, the marked block.
+  function drawNext(s) {
+    const era = eraOf(s, s.night + 1);
+    const list = s.cfg.events.map(e => ({ e, w: Array.isArray(e.weight) ? e.weight[era] : e.weight })).filter(x => x.w > 0);
+    let x = s.rand() * list.reduce((a, b) => a + b.w, 0);
+    let pick = list[list.length - 1].e;
+    for (const it of list) { if ((x -= it.w) < 0) { pick = it.e; break; } }
+    s.nextEvent = pick.id;
+    s.nextContract = pick.contract ? pickContract(s) : -1;
+  }
+  // A contract marks a valuable non-HQ block that sits between bosses (contested).
+  function pickContract(s) {
+    const alive = s.players.filter(p => p.alive && p.hq >= 0);
+    const dists = alive.map(p => distances(s, p.hq));
+    const cand = s.tiles.filter(t => passable(s, t) && !isHQ(s, t)).map(t => {
+      const d = dists.map(dd => dd[t.id]).sort((a, b) => a - b);
+      return { t, score: (d[1] - d[0]) + 0.3 * d[0] + s.rand() * 1.5 }; // close to two bosses, not deep inside one
+    }).sort((a, b) => a.score - b.score);
+    return cand.length ? cand[0].t.id : -1;
+  }
+
+  function emit(s, type, data) { s.events.push(Object.assign({ type, night: s.night }, data)); }
+
+  // ---------- turn flow ----------
+  function startTurn(s) {
+    const pid = s.current, p = s.players[pid];
+    s.tiles.forEach(t => { if (t.owner === pid) t.tired = 0; });
+    p.bribes = 0;
+    const inc = incomeOf(s, pid, true);
+    p.cash += inc.net;
+    emit(s, 'turnStart', { pid, income: inc.net, payroll: inc.payroll, cash: p.cash });
+  }
+
+  function endTurn(s) {
+    if (s.over) return { ok: false, reason: 'game over' };
+    const pid = s.current, p = s.players[pid], h = s.cfg.heat;
+    // heat: roll for a raid on the heat you end your night with, then the nightly cool-down
+    const chance = raidChance(s, p.heat);
+    if (chance > 0 && s.rand() < chance) raid(s, pid);
+    const f = heatForecast(s, pid);
+    p.heat = Math.max(0, Math.min(h.max, p.heat + f.delta));
+    emit(s, 'turnEnd', { pid, heat: p.heat });
+
+    // next alive player
+    let next = pid;
+    do {
+      next = (next + 1) % s.players.length;
+      if (next === 0) s.night++;
+    } while (!s.players[next].alive);
+    if (next <= pid) {
+      dawn(s);
+      if (s.over) return { ok: true };
+    }
+    s.current = next;
+    startTurn(s);
+    return { ok: true };
+  }
+
+  // Between nights: Feds, contract payout, era scoring, then tomorrow's news.
+  function dawn(s) {
+    const ev = curEvent(s), done = s.night - 1; // the night that just ended
+    if (ev.fedsRaid) {
+      const hot = s.players.filter(q => q.alive && q.heat > 0).sort((a, b) => b.heat - a.heat)[0];
+      if (hot) raid(s, hot.id, 'feds');
+    }
+    if (ev.contract && s.contract >= 0) {
+      const t = s.tiles[s.contract];
+      if (t.owner >= 0) {
+        const p = s.players[t.owner];
+        p.cash += ev.contract.cash; p.points += ev.contract.points; s.stats[p.id].contracts++;
+        emit(s, 'contract', { pid: p.id, tile: t.id, cash: ev.contract.cash, points: ev.contract.points });
+      } else emit(s, 'contract', { pid: -1, tile: t.id, cash: 0, points: 0 });
+    }
+    if (done % s.cfg.eras.nights === 0) scoreEra(s, Math.floor(done / s.cfg.eras.nights) - 1);
+    if (done >= maxNights(s)) { finish(s, leader(s), 'points'); return; }
+    s.era = eraOf(s, s.night);
+    s.event = s.nextEvent; s.contract = s.nextContract;
+    drawNext(s);
+    emit(s, 'nightStart', { night: s.night, era: s.era, event: s.event, nextEvent: s.nextEvent, contract: s.contract });
+  }
+
+  // Rank bosses on turf and on income; ties share the better rank.
+  function rankScore(s, values, table) {
+    const out = values.map(() => 0);
+    values.forEach((v, i) => {
+      if (v == null) return;
+      const better = values.filter(w => w != null && w > v).length;
+      out[i] = table[better] || 0;
+    });
+    return out;
+  }
+  function eraStandings(s) {
+    const E = s.cfg.eras;
+    const turf = s.players.map(p => (p.alive ? owned(s, p.id).length : null));
+    const inc = s.players.map(p => (p.alive ? incomeOf(s, p.id).net : null));
+    const tp = rankScore(s, turf, E.turf), ip = rankScore(s, inc, E.income);
+    return s.players.map((p, i) => ({ pid: i, turf: turf[i], income: inc[i], turfPts: tp[i], incomePts: ip[i], total: tp[i] + ip[i] }));
+  }
+  function scoreEra(s, era) {
+    const st = eraStandings(s);
+    st.forEach(r => { s.players[r.pid].points += r.total; });
+    emit(s, 'era', { era, name: s.cfg.eras.names[era], standings: st, points: s.players.map(p => p.points) });
+  }
+  function leader(s) {
+    let best = -1, key = null;
+    s.players.forEach(p => {
+      if (!p.alive) return;
+      const k = [p.points, owned(s, p.id).length, incomeOf(s, p.id).net];
+      if (!key || k[0] > key[0] || (k[0] === key[0] && (k[1] > key[1] || (k[1] === key[1] && k[2] > key[2])))) { best = p.id; key = k; }
+    });
+    return best;
+  }
+
+  // What a raid would hit right now (UI shows it, AI prices it).
+  function raidStackTiles(s, pid) { return owned(s, pid).sort((a, b) => b.goons - a.goons).slice(0, s.cfg.heat.raidStacks).filter(t => t.goons > 0); }
+  function raidRacketTiles(s, pid) {
+    return owned(s, pid).filter(t => t.biz === 'racket').sort((a, b) => tileIncome(s, b) - tileIncome(s, a)).slice(0, s.cfg.heat.raidRackets || 0);
+  }
+  function raid(s, pid, by) {
+    const h = s.cfg.heat, p = s.players[pid];
+    const hit = [];
+    raidStackTiles(s, pid).forEach(t => {
+      const lost = Math.ceil(t.goons / 2);
+      t.goons -= lost; t.tired = Math.min(t.tired, t.goons); hit.push({ tile: t.id, lost });
+    });
+    raidRacketTiles(s, pid).forEach(t => { t.biz = null; hit.push({ tile: t.id, lost: 0, racket: true }); });
+    p.heat = h.raidResetTo;
+    s.stats[pid].raids++;
+    emit(s, 'raid', { pid, hit, by: by || 'cops' });
+  }
+
+  function addHeat(s, pid, n) {
+    const p = s.players[pid];
+    p.heat = Math.min(s.cfg.heat.max, p.heat + n); // n already includes the event multiplier
+    emit(s, 'heat', { pid, delta: n, heat: p.heat });
+  }
+
+  // ---------- actions ----------
+  const notMine = (s, pid, t) => (s.over || pid !== s.current) ? 'not your turn' : (!t || t.owner !== pid) ? 'not your turf' : null;
+
+  function recruit(s, pid, tileId, n = 1) {
+    const t = s.tiles[tileId], p = s.players[pid];
+    const why = notMine(s, pid, t); if (why) return { ok: false, reason: why };
+    const cost = recruitCostAt(s, t);
+    n = Math.min(n, Math.floor(p.cash / cost));
+    if (n < 1) return { ok: false, reason: 'not enough cash' };
+    p.cash -= n * cost; t.goons += n;
+    s.stats[pid].recruited += n;
+    emit(s, 'recruit', { pid, tile: tileId, n, cost: n * cost, cash: p.cash });
+    return { ok: true, n };
+  }
+
+  function bribe(s, pid) {
+    const p = s.players[pid], h = s.cfg.heat;
+    if (s.over || pid !== s.current) return { ok: false, reason: 'not your turn' };
+    if (p.heat <= 0) return { ok: false, reason: 'no heat' };
+    if (p.bribes >= h.bribesPerNight) return { ok: false, reason: 'already bribed tonight' };
+    const cost = bribeCost(s);
+    if (p.cash < cost) return { ok: false, reason: 'not enough cash' };
+    p.cash -= cost; p.heat = Math.max(0, p.heat - h.bribeAmount);
+    p.bribes++; s.stats[pid].bribes++;
+    emit(s, 'bribe', { pid, heat: p.heat, cash: p.cash });
+    return { ok: true };
+  }
+
+  // Put a business on a block you own: racket | safehouse | front (one per block).
+  function canBuild(s, pid, tileId, kind) {
+    const t = s.tiles[tileId], p = s.players[pid], b = s.cfg.business[kind];
+    const why = notMine(s, pid, t); if (why) return { ok: false, reason: why };
+    if (!b) return { ok: false, reason: 'unknown business' };
+    if (t.biz) return { ok: false, reason: 'already a ' + s.cfg.business[t.biz].label.toLowerCase() };
+    if (kind === 'racket' && !s.cfg.tiles[t.type].income) return { ok: false, reason: 'nothing to squeeze' };
+    if (p.cash < b.cost) return { ok: false, reason: 'not enough cash' };
+    return { ok: true, cost: b.cost };
+  }
+  function build(s, pid, tileId, kind) {
+    const c = canBuild(s, pid, tileId, kind); if (!c.ok) return c;
+    const t = s.tiles[tileId], p = s.players[pid];
+    p.cash -= c.cost; t.biz = kind; s.stats[pid].builds++;
+    if (kind === 'racket') s.stats[pid].rackets++;
+    emit(s, 'build', { pid, tile: tileId, kind, cash: p.cash });
+    if (kind === 'racket') emit(s, 'racket', { pid, tile: tileId, cash: p.cash }); // (old fx hook)
+    return { ok: true };
+  }
+  const racket = (s, pid, tileId) => build(s, pid, tileId, 'racket');
+
+  // Exact odds of one fight: both sides roll one die (attacker gets +atkBonus).
+  function fightOdds(s, n, goons, bonus, atkBonus) {
+    const D = s.cfg.combat.die, mm = s.cfg.combat.momentumMargin;
+    let win = 0, surv = 0, mom = 0, keep = 0, sMin = Infinity, sMax = 0;
+    for (let a = 1; a <= D; a++) for (let d = 1; d <= D; d++) {
+      const m = (n + a + atkBonus) - (goons + bonus + d);
+      if (m > 0) { const v = Math.min(n, m); win++; surv += v; sMin = Math.min(sMin, v); sMax = Math.max(sMax, v); if (m >= mm) mom++; }
+      else keep += Math.min(goons, -m);
+    }
+    const tot = D * D, lose = tot - win;
+    return { winP: win / tot, expSurv: win ? surv / win : 0, survMin: win ? sMin : 0, survMax: sMax, momentumP: mom / tot, expKeep: lose ? keep / lose : goons };
+  }
+
+  // Pure outcome prediction — the UI shows this before you commit.
+  function previewMove(s, pid, fromId, toId, n) {
+    const a = s.tiles[fromId], d = s.tiles[toId];
+    if (s.over || pid !== s.current) return { ok: false, reason: 'not your turn' };
+    if (!a || !d || a.owner !== pid) return { ok: false, reason: 'not your turf' };
+    if (!neighbors(s, fromId).includes(toId)) return { ok: false, reason: 'not adjacent' };
+    if (!passable(s, d)) return { ok: false, reason: 'blocked' };
+    if (n == null) n = fresh(a);
+    if (n < 1 || n > fresh(a)) return { ok: false, reason: 'no fresh goons' };
+    if (d.owner === pid) return { ok: true, kind: 'move', n, win: true, winP: 1, survivors: n, heat: 0 };
+    const bonus = defBonus(s, d);
+    const power = d.goons + bonus;
+    const hq = isHQ(s, d);
+    const h = s.cfg.heat, ev = curEvent(s), tt = s.cfg.tiles[d.type];
+    const heatRaw = (d.owner === -1 ? h.takeNeutral : hq ? h.hitHQ : h.hitRival) + (tt.takeHeat || 0);
+    const heat = Math.min(h.max, Math.round(heatRaw * (ev.heatMult || 1)));
+    const kind = d.owner === -1 ? 'take' : hq ? 'hitHQ' : 'hit';
+    const atkBonus = ev.attackBonus || 0;
+    const o = fightOdds(s, n, d.goons, bonus, atkBonus);
+    return {
+      ok: true, kind, n, power, bonus, heat, atkBonus,
+      winP: o.winP, win: o.winP >= 0.5,
+      survivors: Math.round(o.expSurv), survMin: o.survMin, survMax: o.survMax, momentumP: o.momentumP,
+      defenderLeft: Math.round(o.expKeep),
+      loot: d.biz === 'racket' && d.owner >= 0 ? s.cfg.business.racket.loot : 0,
+      contract: toId === s.contract,
+    };
+  }
+
+  function move(s, pid, fromId, toId, n) {
+    const pv = previewMove(s, pid, fromId, toId, n);
+    if (!pv.ok) return pv;
+    const a = s.tiles[fromId], d = s.tiles[toId];
+    n = pv.n;
+    a.goons -= n;
+    if (pv.kind === 'move') {
+      d.goons += n; d.tired += n;
+      emit(s, 'move', { pid, from: fromId, to: toId, n });
+      return { ok: true, result: pv };
+    }
+    const prevOwner = d.owner;
+    if (pv.heat) addHeat(s, pid, pv.heat);
+    const die = s.cfg.combat.die;
+    const ra = 1 + Math.floor(s.rand() * die), rd = 1 + Math.floor(s.rand() * die);
+    const A = n + ra + pv.atkBonus, Dv = pv.power + rd, margin = A - Dv;
+    const roll = { a: ra, d: rd, A, D: Dv, winP: pv.winP };
+    s.stats[pid].rolls++;
+    if (margin > 0) {
+      const survivors = Math.min(n, margin);
+      const momentum = margin >= s.cfg.combat.momentumMargin;
+      let loot = 0;
+      if (pv.loot) { loot = pv.loot; s.players[pid].cash += loot; s.stats[pid].loots++; }
+      if (prevOwner >= 0) d.biz = null; // businesses are wrecked when a rival takes the block
+      d.owner = pid; d.goons = survivors; d.tired = momentum ? 0 : survivors;
+      s.stats[pid].taken++;
+      if (prevOwner >= 0) s.stats[pid].hits++;
+      if (pv.winP < 0.5) s.stats[pid].upsets++;
+      emit(s, 'capture', { pid, from: fromId, to: toId, n, prevOwner, survivors, kind: pv.kind, roll, momentum, loot });
+      if (pv.kind === 'hitHQ') hqFalls(s, prevOwner, pid, toId);
+      else if (prevOwner >= 0 && !owned(s, prevOwner).length) eliminate(s, prevOwner, pid);
+    } else {
+      d.goons = Math.min(d.goons, -margin);
+      if (pv.winP >= 0.5 && prevOwner >= 0) s.stats[prevOwner].upsets++;
+      emit(s, 'repelled', { pid, from: fromId, to: toId, n, defender: prevOwner, defenderLeft: d.goons, roll });
+    }
+    const n2 = owned(s, pid).length;
+    if (n2 > s.stats[pid].peakTiles) s.stats[pid].peakTiles = n2;
+    checkWin(s);
+    return { ok: true, result: pv };
+  }
+
+  // A boss's HQ falls: the attacker loots, the HQ's surroundings flip, the boss flees.
+  function hqFalls(s, victim, killer, hqId) {
+    const F = s.cfg.hqFall, v = s.players[victim], k = s.players[killer];
+    const cash = Math.floor(v.cash * F.cashShare);
+    v.cash -= cash; k.cash += cash; k.points += F.points; s.stats[killer].hqTaken++;
+    // flip the victim's blocks near the old HQ
+    const dist = distances(s, hqId), flipped = [];
+    s.tiles.forEach(t => {
+      if (t.owner !== victim || dist[t.id] > F.flipRadius) return;
+      t.owner = killer; t.goons = Math.max(KEEP1, Math.floor(t.goons * F.goonsKept)); t.tired = t.goons; t.biz = null;
+      flipped.push(t.id);
+    });
+    s.tiles[hqId].type = 'club'; // the old mansion becomes a nightclub
+    const left = owned(s, victim);
+    if (!left.length) { emit(s, 'hqFall', { pid: victim, by: killer, flipped, cash, points: F.points, newHq: -1 }); eliminate(s, victim, killer); return; }
+    // flee to the strongest remaining block
+    const refuge = left.sort((a, b) => b.goons - a.goons || tileIncome(s, b) - tileIncome(s, a))[0];
+    v.hq = refuge.id;
+    emit(s, 'hqFall', { pid: victim, by: killer, flipped, cash, points: F.points, newHq: refuge.id });
+  }
+
+  function eliminate(s, victim, killer) {
+    const v = s.players[victim];
+    v.alive = false; v.eliminatedBy = killer; v.eliminatedNight = s.night; v.hq = -1;
+    s.tiles.forEach(t => { if (t.owner === victim) { t.owner = -1; t.goons = Math.max(1, t.goons); t.biz = null; } });
+    emit(s, 'eliminated', { pid: victim, by: killer, flipped: [], cash: 0 });
+  }
+
+  function walkableCount(s) { return s.tiles.filter(t => passable(s, t)).length; }
+  function mostTurf(s) {
+    let best = -1, bestN = -1;
+    s.players.forEach(p => { if (p.alive) { const n = owned(s, p.id).length; if (n > bestN) { best = p.id; bestN = n; } } });
+    return best;
+  }
+  function checkWin(s) {
+    if (s.over) return;
+    const alive = s.players.filter(p => p.alive);
+    if (alive.length === 1) return finish(s, alive[0].id, 'last boss standing');
+    const need = Math.ceil(walkableCount(s) * s.cfg.victory.dominance);
+    for (const p of alive) if (owned(s, p.id).length >= need) return finish(s, p.id, 'owns the city');
+  }
+  function finish(s, pid, reason) {
+    s.over = true; s.winner = pid; s.winReason = reason;
+    emit(s, 'gameOver', { winner: pid, reason, points: s.players.map(p => p.points) });
+  }
+
+  // Legal move targets from a tile (for UI highlighting and AI).
+  function targetsFrom(s, pid, fromId) {
+    const a = s.tiles[fromId];
+    if (!a || a.owner !== pid || fresh(a) < 1) return [];
+    return neighbors(s, fromId).filter(id => passable(s, s.tiles[id]));
+  }
+
+  const Engine = {
+    newGame, endTurn, recruit, bribe, build, canBuild, racket, move, previewMove, fightOdds, tileIncome,
+    curEvent, eventById, raidChance, bribeCost, raidStackTiles, raidRacketTiles, defBonus, recruitCostAt, isHQ,
+    neighbors, owned, fresh, incomeOf, heatForecast, connectedSet, targetsFrom, distances,
+    walkableCount, mostTurf, leader, eraStandings, eraOf, maxNights, passable, rng,
+    drainEvents: s => s.events.splice(0, s.events.length),
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = Engine;
+  else root.Engine = Engine;
+})(typeof window !== 'undefined' ? window : globalThis);
