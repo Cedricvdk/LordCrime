@@ -15,7 +15,7 @@ Sources: `docs/feedback-r4.md` (critic) and `docs/research-r2.md` (comparable ga
 | A 30-minute game, more depth | Three eras of 8 nights, an escalating event deck, and an HQ that **falls** rather than knocking a boss out (an escalating ages structure, as in Blood Rage). |
 
 ## Core loop (one night)
-1. **Collect.** Income from blocks connected to your HQ. Casinos pay 2d6−2. Payroll costs $3 a night for every block past 20.
+1. **Collect.** Income from blocks connected to your HQ. Casinos pay 2d6−2. Payroll costs $4 a night for every block past 16.
 2. **Spend.**
    - Hire goons: $3 each, or $2 at the docks.
    - Build a business: racket $8 or safehouse $6.

@@ -173,23 +173,17 @@
     emit(s, 'turnEnd', { pid, heat: p.heat });
 
     // next alive player in tonight's order; past the last one, dawn breaks and a new night starts
-    let seq = turnOrder(s), next = seq.slice(seq.indexOf(pid) + 1).find(q => s.players[q].alive);
+    const seq = s.players.map((_, i) => i);
+    let next = seq.slice(pid + 1).find(q => s.players[q].alive);
     if (next === undefined) {
       s.night++;
       dawn(s);
       if (s.over) return { ok: true };
-      seq = turnOrder(s); next = seq.find(q => s.players[q].alive);
+      next = seq.find(q => s.players[q].alive);
     }
     s.current = next;
     startTurn(s);
     return { ok: true };
-  }
-
-  // Seat order for a night. With turns.rotate the first seat moves one place each night,
-  // so nobody always moves right after the same rival (moving first was a measurable edge).
-  function turnOrder(s, night) {
-    const n = s.players.length, r = s.cfg.turns && s.cfg.turns.rotate ? ((night || s.night) - 1) % n : 0;
-    return s.players.map((_, i) => (i + r) % n);
   }
 
   // Between nights: Feds, contract payout, era scoring, then tomorrow's news.
@@ -458,7 +452,7 @@
   }
 
   const Engine = {
-    newGame, endTurn, turnOrder, recruit, bribe, build, canBuild, racket, move, previewMove, fightOdds, tileIncome,
+    newGame, endTurn, recruit, bribe, build, canBuild, racket, move, previewMove, fightOdds, tileIncome,
     curEvent, eventById, raidChance, bribeCost, raidStackTiles, raidRacketTiles, defBonus, recruitCostAt, isHQ,
     neighbors, owned, fresh, incomeOf, heatForecast, connectedSet, targetsFrom, distances,
     walkableCount, mostTurf, leader, eraStandings, eraOf, maxNights, passable, rng,
