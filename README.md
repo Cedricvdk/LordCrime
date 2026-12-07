@@ -23,8 +23,7 @@ A 30-minute mob-boss strategy game. You play against three AI bosses in a genera
 | Right-click a glowing neighbour | Send goons (win % shown) |
 | Wheel or `+` / `−` | Change how many goons to send |
 | `R` / `Shift+R` | Hire 1 / 5 goons |
-| `K` / `S` | Build a racket or safehouse |
-| `B` | Bribe (−4 heat) |
+| `K` | Build a racket |
 | `U` or `Ctrl+Z` | Undo (not after a fight) |
 | `Space` | End the night (hold it to fast-forward rivals) |
 | `M` | Mute |

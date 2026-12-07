@@ -397,16 +397,21 @@
       floater($('cash'), `-$${root.Engine ? Engine.bribeCost(ui.state) : ui.state.cfg.heat.bribeCost}`, 'var(--fail)', { dy: 30, rise: 14 });
       sfx('clink');
     },
+    // A raid is staged: banner first, then one hit block at a time with what it lost.
     raid(ev, ui) {
-      const mine = ev.pid === HUMAN;
-      if (ui.fast && !mine) return;
-      ev.hit.forEach(h => {
-        const el = ui.tileEl(h.tile);
-        pulse(el, 'fx-siren', 1000);
-        floater(el, `-${h.lost}`, 'var(--fail)', { delay: 200, rise: 30 });
-      });
-      if (mine) { shake(false); banner(ev.by === 'feds' ? '🕴 FEDS RAID 🕴' : '🚨 RAID 🚨', ev.by === 'feds' ? '#6ea8ff' : '#ff2a3a', false, 1400); }
+      const s = ui.state, mine = ev.pid === HUMAN, feds = ev.by === 'feds';
+      if (ui.fast && !mine && !feds) return;
+      const step = ui.fast ? 250 : 550, who = mine ? 'YOU' : s.players[ev.pid].name.toUpperCase();
+      banner(feds ? `🕴 THE FEDS RAID ${who}` : `🚨 RAID: ${who}`, feds ? '#6ea8ff' : '#ff2a3a', mine, 900 + ev.hit.length * step + 600);
+      if (mine) shake(false);
       play('siren', ev, ui, mine);
+      ev.hit.forEach((h, i) => setTimeout(() => {
+        const el = ui.tileEl(h.tile); if (!el) return;
+        pulse(el, 'fx-siren', 1400);
+        const t = s.tiles[h.tile];
+        floater(el, h.racket ? '🚫 SHUT' : `${t.goons + h.lost} → ${t.goons}`, h.racket ? '#ff9d9d' : '#9cc7ff', { big: true, rise: 26, ms: 1700 });
+        sfx('thud', 0.5);
+      }, 700 + i * step));
     },
     eliminated(ev, ui) {
       const s = ui.state, victim = s.players[ev.pid], killerC = colorOf(s, ev.by) || '#f0b83a';

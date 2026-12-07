@@ -84,24 +84,24 @@
 
     // 6. special blocks
     const specials = [
-      ['🎰', T.casino.label, 'big dice payouts'], ['⚓', T.docks.label, `goons for $${T.docks.recruitCost}`],
-      ['🚓', T.precinct.label, `−${T.precinct.heatDecay} heat/night`], ['🌉', T.bridge.label, 'crosses the river'], ['🌳', T.park.label, 'no entry'],
-    ].map(([g, n, d], i) => block({ x: 14 + i * 110, y: 14, w: 96, h: 74, icon: g, fill: i === 4 ? '#1c2a1e' : GREY, label: '' })
-      + txt(62 + i * 110, 112, n, { weight: 800, size: 15 }) + txt(62 + i * 110, 132, d, { fill: '#8a8f9c', size: 12 })).join('')
+      ['🎰', T.casino.label, 'big dice payouts'], ['⚓', T.docks.label, `$${T.docks.income} a night`],
+      ['🌉', T.bridge.label, 'crosses the river'], ['🌳', T.park.label, 'no entry'],
+    ].map(([g, n, d], i) => block({ x: 69 + i * 110, y: 14, w: 96, h: 74, icon: g, fill: i === 3 ? '#1c2a1e' : GREY, label: '' })
+      + txt(117 + i * 110, 112, n, { weight: 800, size: 15 }) + txt(117 + i * 110, 132, d, { fill: '#8a8f9c', size: 12 })).join('')
       + `<path d="M0,170 C140,150 200,190 300,172 S460,150 560,172 L560,200 L0,200 Z" fill="#163049" opacity=".9"/>`
       + txt(280, 192, '~ the river: cross at a bridge ~', { fill: '#9cc7ef', size: 13 });
 
-    // 7. heat
-    const lit = 4;
-    let meter = '';
-    for (let i = 0; i < H.max; i++) meter += `<rect x="${120 + i * 26}" y="30" width="20" height="38" rx="3" fill="${i < lit ? (i >= 7 ? '#c41d2b' : '#e0552d') : '#232a38'}"/>`;
-    const heat = txt(60, 56, '🔥 HEAT', { weight: 900, size: 16, fill: '#ffb347' }) + meter
-      + txt(120 + H.max * 26 + 30, 56, `${lit} heat = ${Math.round(lit * H.raidChancePerHeat * 100)}% raid`, { anchor: 'start', size: 15, fill: '#ff4d5a', weight: 800 })
-      + (H.takeNeutral ? txt(140, 120, `Take a block +${H.takeNeutral}`, { size: 14 }) : txt(140, 120, 'Grabbing empty blocks: no heat', { size: 14, fill: '#8a8f9c' })) + txt(140, 142, `Hit a rival +${H.hitRival}`, { size: 14 }) + txt(140, 164, `Hit an HQ +${H.hitHQ}`, { size: 14 })
-      + arrow(250, 140, 300, 140)
-      + txt(430, 112, '🚨 A raid:', { size: 15, weight: 800, fill: '#ff4d5a' })
-      + txt(430, 134, `halves your ${H.raidStacks} biggest crews`, { size: 14 }) + txt(430, 156, `and shuts ${H.raidRackets} rackets`, { size: 14 })
-      + txt(280, 195, `Heat falls ${H.decay} a night. 🚓 Precincts and a $${H.bribeCost} bribe cool it faster.`, { fill: '#3ee07a', size: 14 });
+    // 7. the Feds: they raid the boss with the most blocks, announced a night ahead
+    const feds = `<rect x="20" y="14" width="200" height="74" rx="3" fill="#e9e1c9" transform="rotate(-2 120 50)"/>`
+      + txt(120, 38, 'TOMORROW', { fill: '#8a1d1d', size: 11, weight: 900 }) + txt(120, 60, 'THE FEDS', { fill: '#1b1810', size: 20, weight: 900 })
+      + txt(120, 78, 'raid the boss with the most blocks', { fill: '#3a3426', size: 11 })
+      + arrow(232, 52, 282, 52)
+      + block({ x: 292, y: 10, w: 80, h: 70, fill: RED, icon: '🏪', goons: 8, glow: '#9cc7ff' }) + txt(332, 98, '8 → 4', { fill: '#9cc7ff', size: 15, weight: 900 })
+      + block({ x: 376, y: 10, w: 80, h: 70, fill: RED, icon: '🎷', goons: 6, glow: '#9cc7ff' }) + txt(416, 98, '6 → 3', { fill: '#9cc7ff', size: 15, weight: 900 })
+      + block({ x: 460, y: 10, w: 80, h: 70, fill: RED, icon: '$', glow: '#9cc7ff' }) + txt(500, 98, 'SHUT', { fill: '#ff9d9d', size: 15, weight: 900 })
+      + txt(280, 140, `🕴 marks the targets on the map the night they come: the ${H.raidStacks} biggest crews (halved)`, { size: 14 })
+      + txt(280, 162, `and the ${H.raidRackets} richest rackets (shut).`, { size: 14 })
+      + txt(280, 192, 'Leading on blocks? Spread your crews or the Feds will cut them down.', { fill: '#3ee07a', size: 14 });
 
     // 8. eras and points
     let eras = '';
@@ -128,16 +128,16 @@
         p: `<b>Left-click your block, then right-click a glowing neighbour.</b> You roll goons sent + 🎲, they roll defenders + 🎲. The popup shows your <b style="color:#3ee07a">WIN %</b> before you commit. Scroll to send more. Win by ${K.momentumMargin}+ and your crew is <b>🔥 on a roll</b>: it can attack again.` },
       { t: 'Make money', pic: svg(money, 175),
         p: `Each night, every block <b>connected to your HQ</b> pays you. A block a rival cuts off (striped) pays nothing, so <b>cut your rivals off</b> too. Spend cash on goons and businesses.` },
-      { t: 'One business per block',
+      { t: 'Rackets',
         pic: `<div class="tut-biz">
           <div><i class="neonmark">$</i><b>Racket</b><span>$${B.racket.cost}</span><em>${B.racket.incomeMult}× income. Whoever takes the block loots $${B.racket.loot}.</em><kbd>${B.racket.key}</kbd></div>
-          <div><i>🛡</i><b>Safehouse</b><span>$${B.safehouse.cost}</span><em>+${B.safehouse.defense} defence. Hard to take.</em><kbd>${B.safehouse.key}</kbd></div>
+          ${B.safehouse ? `<div><i>🛡</i><b>Safehouse</b><span>$${B.safehouse.cost}</span><em>+${B.safehouse.defense} defence.</em><kbd>${B.safehouse.key}</kbd></div>` : ''}
           ${B.front ? `<div><i>🏛</i><b>Front</b><span>$${B.front.cost}</span><em>+$${B.front.income} a night and −${B.front.heatDecay} heat.</em><kbd>${B.front.key}</kbd></div>` : ''}</div>`,
-        p: `Select one of your blocks and press a key. Money or muscle: a racket pays double but gets looted when the block falls.` },
+        p: `Select a block deep in your turf and press <kbd>${B.racket.key}</kbd>. A racket doubles the block's income, but whoever takes the block loots $${B.racket.loot}.` },
       { t: 'Special blocks', pic: svg(specials, 200),
-        p: `Casinos pay the most, docks sell cheap goons and a precinct cools your heat. Bridges are <b>chokepoints</b> over the river.` },
-      { t: 'Watch your heat', pic: svg(heat, 205),
-        p: `Hitting rivals adds heat. When you end the night, the cops raid you with the chance shown up top (${Math.round(H.raidChancePerHeat * 100)}% per heat point). Press <kbd>B</kbd> to <b>bribe</b> once a night: −${H.bribeAmount} heat.` },
+        p: `Casinos pay the most. Bridges are <b>chokepoints</b> over the river: hold one and you hold the crossing.` },
+      { t: 'The Feds', pic: svg(feds, 205),
+        p: `The street news announces the Feds a night ahead. At dawn they raid the boss with the <b>most blocks</b>. Being biggest has a price.` },
       { t: 'Score points', pic: svg(score, 205),
         p: `${E.count} eras of ${E.nights} nights. At each era's end you score for <b>turf</b> and for <b>income</b>, so a rich boss can beat a big one. Extra ★: 📜 contracts (+${ce.points}★ and $${ce.cash}) and taking a rival 🎩 HQ (+${c.hqFall.points}★). <b>Or own ${pct}% of the city and win on the spot.</b>` },
       { t: 'Cheat sheet',
@@ -146,8 +146,7 @@
           <span><kbd>right-click</kbd></span><em>attack or move to a glowing block</em>
           <span><kbd>wheel</kbd> <kbd>+</kbd> <kbd>−</kbd></span><em>send more or fewer goons</em>
           <span><kbd>R</kbd> <kbd>Shift+R</kbd></span><em>hire 1 or 5 goons</em>
-          <span><kbd>K</kbd> <kbd>S</kbd></span><em>build a racket or safehouse</em>
-          <span><kbd>B</kbd></span><em>bribe the cops (−${H.bribeAmount} heat)</em>
+          <span><kbd>K</kbd></span><em>build a racket</em>
           <span><kbd>U</kbd></span><em>undo (not after a fight)</em>
           <span><kbd>Space</kbd></span><em>end the night</em>
           <span><kbd>H</kbd></span><em>rules, any time</em></div>`,

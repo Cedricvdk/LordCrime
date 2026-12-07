@@ -10,9 +10,9 @@
 //  --every   also screenshot the start of every night (catches HQ falls, era cards)
 //
 //  Profiles (how the bot plays — different people, different screens):
-//    grabber  hires on the front line, attacks anything >= 55%, bribes at heat 6
-//    newbie   timid: only attacks >= 80%, hires one goon at a time, never bribes
-//    builder  economy first: builds rackets/safehouses inside its turf, bribes at heat 4
+//    grabber  hires on the front line, attacks anything >= 55%
+//    newbie   timid: only attacks >= 80%, hires one goon at a time
+//    builder  economy first: builds rackets inside its turf
 //
 //  --fresh   wipe localStorage first (a true first-time player)
 //  Output: DIR/NN-name.png screenshots and DIR/log.json (per-night state,
@@ -30,7 +30,7 @@ const W = +arg('w', 1366), H = +arg('h', 768);
 const PROFILES = {
   grabber: { minWin: 0.55, bribeAt: 6, hireBig: 20, hireMin: 8, build: null },
   newbie:  { minWin: 0.80, bribeAt: 99, hireBig: 999, hireMin: 10, build: null },
-  builder: { minWin: 0.65, bribeAt: 4, hireBig: 30, hireMin: 14, build: ['k', 's'] },
+  builder: { minWin: 0.65, bribeAt: 4, hireBig: 30, hireMin: 14, build: ['k'] },
 };
 const PROF_NAME = arg('profile', 'grabber'), PROF = PROFILES[PROF_NAME] || PROFILES.grabber;
 const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html');

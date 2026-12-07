@@ -29,7 +29,7 @@
   const DIFFICULTY = {
     easy:   { skip: 0.35, noise: 0.6, leader: false, bribeRaid: -0.08, garrison: 0.7, minP: 0.05, builds: false, cashBonus: 0 },
     normal: { skip: 0,    noise: 0,   leader: true,  bribeRaid: 0,     garrison: 1,   minP: 0,    builds: true,  cashBonus: 0 },
-    hard:   { skip: 0,    noise: 0,   leader: true,  bribeRaid: 0,     garrison: 1,   minP: 0,    builds: true,  cashBonus: 3 },
+    hard:   { skip: 0,    noise: 0,   leader: true,  bribeRaid: 0,     garrison: 1,   minP: 0,    builds: true,  cashBonus: 4 }, // round 6: 3 -> 4 keeps --test's hard check under 20% without heat
   };
   const POINT = 10;                // $ value of one point
   const MAX_ACTIONS = 60;          // hard cap per turn -> always ends
@@ -254,7 +254,7 @@
       const deep = !Engine.neighbors(s, t.id).some(n => s.tiles[n].owner !== pid && Engine.neighbors(s, n).some(m => { const o = s.tiles[m].owner; return o >= 0 && o !== pid; }));
       if (inc && !exposed && deep) consider(t, 'racket', inc * (B.racket.incomeMult - 1) * left * keepP * (1 - ctx.raidP * 0.5));
       if (B.front) consider(t, 'front', (B.front.income * left + B.front.heatDecay * left * 0.2) * keepP + (ctx.me.heat >= 5 ? 3 : 0));
-      if (exposed && threat) {
+      if (B.safehouse && exposed && threat) {
         const v = ctx.me.hq === t.id ? 60 : incomeOfTile(s, t) * 4 + (t.id === s.contract ? 20 : 0) + cutLoss(s, pid, t.id) * 2;
         const now = Engine.fightOdds(s, threat, t.goons, Engine.defBonus(s, t), 0).winP;
         const after = Engine.fightOdds(s, threat, t.goons, Engine.defBonus(s, t) + B.safehouse.defense, 0).winP;

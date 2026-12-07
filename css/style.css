@@ -336,3 +336,8 @@ body.hide-build #bizRow { display: none; }
 /* round 6: income readout */
 .stat .lost { color: var(--dim); font-size: 13px; }
 @media (max-width: 1400px) { .stat .lost { font-size: 11px; } }
+
+/* round 6: the Feds */
+.boss .fedtag { color: #9cc7ff; font-size: 12px; font-weight: 700; margin-left: 4px; }
+.ol.raidrisk.feds { stroke: #6ea8ff; stroke-width: .14; }
+.lbl.has-odds .odds { font-size: .24px; }

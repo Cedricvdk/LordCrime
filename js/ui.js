@@ -330,15 +330,16 @@
 
   // ---------- render ----------
   function render() {
-    if (S && me().heat > 0) introduce('heat', `🔥 Hitting a rival adds heat. The top bar shows your raid chance for when you end the night. ${K('B')} bribes it down.`);
-    document.body.classList.toggle('hide-heat', !!S && !reveal.heat);
+    const heatOn = !!S && S.cfg.heat.enabled !== false;
+    if (heatOn && me().heat > 0) introduce('heat', `🔥 Hitting a rival adds heat. The top bar shows your raid chance for when you end the night. ${K('B')} bribes it down.`);
+    document.body.classList.toggle('hide-heat', !!S && (!heatOn || !reveal.heat));
     document.body.classList.toggle('hide-build', !!S && S.night < 2);
     if (!S) return;
     renderBoard(); renderTop(); renderNews(); renderTurf(); renderRivals(); renderPanel(); renderTip(); renderHint();
   }
 
   const SPECIAL_TIPS = {
-    docks: t => `⚓ Docks next door. Goons hired there cost $${t.recruitCost}.`,
+    docks: t => t.recruitCost ? `⚓ Docks next door. Goons hired there cost $${t.recruitCost}.` : null,
     precinct: t => `🚓 Precinct next door. Own it for −${t.heatDecay} heat a night. Taking it costs +${t.takeHeat} heat.`,
     bridge: () => '🌉 Bridge next door. Bridges are the only way across the river.',
     casino: () => '🎰 Casino next door: the richest block in town, paid on a dice roll each night.',
@@ -348,7 +349,7 @@
     for (const t of Engine.owned(S, HUMAN)) for (const n of Engine.neighbors(S, t.id)) {
       const d = S.tiles[n]; if (d.owner === HUMAN || !SPECIAL_TIPS[d.type] || reveal['sp-' + d.type]) continue;
       if (d.type === 'precinct' && !reveal.heat) continue; // heat first, then what cools it
-      introduce('sp-' + d.type, SPECIAL_TIPS[d.type](S.cfg.tiles[d.type])); return;
+      const tip = SPECIAL_TIPS[d.type](S.cfg.tiles[d.type]); reveal['sp-' + d.type] = true; if (tip) { notices.push(tip); return; }
     }
   }
   function nearSet(steps) { // tiles within `steps` of your turf
@@ -365,7 +366,9 @@
     board.classList.toggle('ai', aiBusy);
     board.classList.toggle('mine-turn', myTurn());
     const threats = threatened();
+    const fed = fedsForecast();
     const risk = new Set(heatPeek && me().alive ? [...Engine.raidStackTiles(S, HUMAN), ...Engine.raidRacketTiles(S, HUMAN)].map(t => t.id) : []);
+    if (fed && fed.tonight) { fed.stacks.forEach(t => risk.add(t.id)); fed.rackets.forEach(t => risk.add(t.id)); }
     const ev = Engine.curEvent(S);
     const contract = ev.contract ? S.contract : -1, nextC = S.nextContract;
     S.tiles.forEach(t => {
@@ -394,7 +397,7 @@
         if (pv.kind === 'move') ol += ' target friend';
         else { const b = band(pv.winP); ol += ' target ' + b; odds = pct(pv.winP); oc = BANDC[b]; }
         if (t.id === hover) ol += ' hot';
-      } else if (risk.has(t.id)) ol += ' raidrisk';
+      } else if (risk.has(t.id)) ol += ' raidrisk' + (fed && fed.tonight && fed.pid === t.owner ? ' feds' : '');
       const rolling = onRoll.get(t.id) === t.owner && t.owner >= 0 && Engine.fresh(t) > 0 && S.current === t.owner;
       let ol2 = 'ol2';
       if (t.id === contract) ol2 += ' contract';
@@ -406,6 +409,8 @@
       setCls(g, cls.join(' '));
       setCls(olEls[t.id], ol); setCls(ol2Els[t.id], ol2);
       if (!q) return; // parks: static trees
+      const fedHit = fed && fed.tonight && fed.pid === t.owner && risk.has(t.id);
+      if (!odds && fedHit) { const st = fed.stacks.some(x => x.id === t.id); odds = st ? `🕴 ${t.goons}→${t.goons - Math.ceil(t.goons / 2)}` : '🕴 SHUT'; oc = '#9cc7ff'; }
       const far = calm && !owner && !calm.has(t.id) && t.id !== hover;
       setCls(L, 'lbl' + (far ? ' far' : '') + (owner ? ' owned' : '') + (t.owner === HUMAN ? ' mine' : '') + (isHQ ? ' hq' : '') + (odds ? ' has-odds' : ''));
       L.style.setProperty('--oc', oc || '#fff');
@@ -473,9 +478,18 @@
     $('endBtn').classList.toggle('nudge', myTurn() && !anyFresh && p.cash < minHire());
   }
 
+  // The Feds raid the boss with the most blocks at dawn of a Feds night. Known a night ahead.
+  function fedsForecast() {
+    if (!S || S.over) return null;
+    const tonight = !!Engine.curEvent(S).fedsRaid, tomorrow = !!evById(S.nextEvent).fedsRaid;
+    if (!tonight && !tomorrow) return null;
+    const pid = Engine.fedsTarget(S); if (pid < 0) return null;
+    return { pid, tonight, tomorrow, stacks: Engine.raidStackTiles(S, pid), rackets: Engine.raidRacketTiles(S, pid) };
+  }
   function renderNews() {
     const a = Engine.curEvent(S), b = evById(S.nextEvent);
-    const mark = (e, id) => e.contract && id >= 0 ? `<span class="mk">📜 marked: <b>${tileName(S.tiles[id])}</b>${S.tiles[id].owner >= 0 ? ` (${S.players[S.tiles[id].owner].id === HUMAN ? 'yours' : S.players[S.tiles[id].owner].name + "'s"})` : ' (neutral)'}</span>` : '';
+    const fedLine = e => { if (!e.fedsRaid) return ''; const t = Engine.fedsTarget(S); return t < 0 ? '' : `<span class="mk">🕴 Right now that's <b>${t === HUMAN ? 'you' : S.players[t].name}</b> (${Engine.owned(S, t).length} blocks)</span>`; };
+    const mark = (e, id) => e.fedsRaid ? fedLine(e) : e.contract && id >= 0 ? `<span class="mk">📜 marked: <b>${tileName(S.tiles[id])}</b>${S.tiles[id].owner >= 0 ? ` (${S.players[S.tiles[id].owner].id === HUMAN ? 'yours' : S.players[S.tiles[id].owner].name + "'s"})` : ' (neutral)'}</span>` : '';
     const n = Math.min(S.night, Engine.maxNights(S)), E = S.cfg.eras, left = E.nights - ((n - 1) % E.nights);
     const html = `<div class="paper"><div class="mast">THE NIGHT EDITION <span>· ${left === 1 ? 'ERA ENDS AT DAWN' : `era ends in ${left} nights`}</span></div>
       <div class="item ${a.id === 'quiet' ? 'quiet' : ''}"><span class="when">TONIGHT</span><b>${a.label || 'Quiet night'}</b><span>${a.text || ''} ${mark(a, S.contract)}</span></div>
@@ -498,13 +512,13 @@
   }
 
   function renderRivals() {
-    const st = Engine.eraStandings(S);
+    const st = Engine.eraStandings(S), fed = fedsForecast();
     $('rivals').innerHTML = S.players.map(p => {
       const n = Engine.owned(S, p.id).length, inc = Engine.incomeOf(S, p.id).net, rc = Engine.raidChance(S, p.heat), r = st[p.id];
       const acting = aiBusy && S.current === p.id && !S.over;
       return `<div class="boss${p.alive ? '' : ' dead'}${acting ? ' acting' : ''}" style="--pc:${p.color}">
-        <span class="chip"></span><span class="name">${p.id === HUMAN ? 'You' : p.name} <span class="blk" title="Blocks owned">▦ ${n}</span></span><span class="pts" title="Points so far">★ ${p.points}</span>
-        <span class="nums"><span>$<b>${p.cash}</b> · +$${inc}/night</span><span class="${rc >= 0.3 ? 'hot' : ''}">heat <b>${p.heat}</b>·${pct(rc)}</span></span>
+        <span class="chip"></span><span class="name">${p.id === HUMAN ? 'You' : p.name} <span class="blk" title="Blocks owned">▦ ${n}</span>${fed && fed.pid === p.id ? ` <span class="fedtag" title="The Feds raid the boss with the most blocks ${fed.tonight ? 'at dawn' : 'tomorrow night'}">🕴 ${fed.tonight ? 'Feds at dawn' : 'Feds tomorrow'}</span>` : ''}</span><span class="pts" title="Points so far">★ ${p.points}</span>
+        <span class="nums"><span>$<b>${p.cash}</b> · +$${inc}/night</span>${S.cfg.heat.enabled !== false ? `<span class="${rc >= 0.3 ? 'hot' : ''}">heat <b>${p.heat}</b>·${pct(rc)}</span>` : ''}</span>
         ${p.alive ? `<span class="eranow" title="Points this boss would score if the era ended right now">era now: <b>+${r.turfPts}</b> turf <b>+${r.incomePts}</b> income</span>` : `<span class="eranow">out since night ${p.eliminatedNight}</span>`}</div>`;
     }).join('');
     $('skipBtn').classList.toggle('hidden', !aiBusy || fast);
@@ -636,7 +650,7 @@
     }
     if (n === 2) return !coach.hired ? `You have $${p.cash}. Select a block and press ${K('R')} to hire a goon: $${S.cfg.economy.recruitCost}.`
       : `📰 Street news (top right) shows tonight's event and tomorrow's.`;
-    if (n === 3 && !coach.built) return `Select a block deep in your turf. Press ${K('K')} for a racket (${S.cfg.business.racket.incomeMult}× income) or ${K('S')} for a safehouse (+${S.cfg.business.safehouse.defense} defence).`;
+    if (n === 3 && !coach.built) return `Select a block deep in your turf. Press ${K('K')} for a racket: ${S.cfg.business.racket.incomeMult}× income.`;
     return null;
   }
   function renderHint() {
@@ -660,6 +674,11 @@
         const after = Engine.raidChance(S, Math.max(0, p.heat - h2.bribeAmount));
         h += `<span class="warn">🚨 ${pct(rc)} raid chance when you end the night.${p.bribes < h2.bribesPerNight ? ` ${K('B')} bribes it to ${pct(after)} for $${Engine.bribeCost(S)}.` : ''}</span>`;
       }
+    }
+    const fed = S && myTurn() ? fedsForecast() : null;
+    if (fed && fed.tonight && fed.pid === HUMAN) {
+      const r = fed.rackets.length, rv = S.players.filter(q => q.alive && q.id !== HUMAN).map(q => Engine.owned(S, q.id).length);
+      h = `<span class="warn" style="margin:0">🕴 The Feds raid you at dawn: your ${fed.stacks.length} biggest crews are halved${r ? ` and ${r} racket${r > 1 ? 's' : ''} shut` : ''} (marked 🕴). Spread your goons, or drop below ${Math.max(0, ...rv)} blocks.</span>`;
     }
     let c = coachLine();
     const firstSteps = coach && S.night === 1 && !coach.took;
@@ -736,7 +755,7 @@
       const d = describe(ev); if (d) addLog(d);
       if (ev.type === 'raid' && ev.pid === HUMAN) {
         const g = ev.hit.reduce((a, h) => a + (h.lost || 0), 0), r = ev.hit.filter(h => h.racket).length;
-        noticeAt = 0; notices.unshift(`🚨 Raided: ${g} goons pinched${r ? `, ${r} racket${r > 1 ? 's' : ''} shut` : ''}. Bribe (${K('B')}) before you end the night to cut the odds.`);
+        noticeAt = 0; notices.unshift(`🚨 Raided: ${g} goons pinched${r ? `, ${r} racket${r > 1 ? 's' : ''} shut` : ''}. to cut the odds.`);
       }
       if (ev.type === 'nightStart' && coach && ev.night >= 4) retireCoach();
       if (ev.type === 'era') era = ev;
@@ -765,7 +784,7 @@
     return r;
   }
   function doRecruit(n) { if (sel >= 0) act(() => Engine.recruit(S, HUMAN, sel, n)); }
-  function doBribe() { act(() => Engine.bribe(S, HUMAN)); }
+  function doBribe() { if (S.cfg.heat.enabled === false) return; act(() => Engine.bribe(S, HUMAN)); }
   function doBuild(kind) {
     if (sel < 0) return;
     if (S.night < 2) { flashHint('Businesses open from night 2. Tonight: take blocks.'); return; }
@@ -848,7 +867,9 @@
       addLog({ cls: 'recap', html: 'While you slept: ' + parts.join(' · ') });
       const th = threatened().size;
       const hqT = S.tiles.find(t => t.owner === HUMAN && Engine.isHQ(S, t));
-      if (hqT && threatened().has(hqT.id)) flashHint(`⚠ Your 🎩 HQ is under threat (${pct(threatened().get(hqT.id))}). Hire there (${K('R')}) or keep goons home.`);
+      const fed = fedsForecast();
+      if (fed && fed.tonight && fed.pid === HUMAN) { /* renderHint shows the Feds warning */ }
+      else if (hqT && threatened().has(hqT.id)) flashHint(`⚠ Your 🎩 HQ is under threat (${pct(threatened().get(hqT.id))}). Hire there (${K('R')}) or keep goons home.`);
       else if (th) flashHint(`⚠ ${th} of your blocks ${th > 1 ? 'are' : 'is'} under threat. Reinforce or strike first.`);
     }
     nightRecap = null;
@@ -941,8 +962,8 @@
     const inc = k => T[k].incomeDice ? '~$' + diceText(T[k]).avg : '$' + T[k].income;
     $('legend').innerHTML = [
       `🏚 ${inc('tenement')}`, `🏪 ${inc('shop')}`, `🎷 ${inc('club')}`, `🎰 ${inc('casino')} dice`,
-      `⚓ docks ${inc('docks')} · hire $${T.docks.recruitCost || c.economy.recruitCost}`, `🚓 precinct −${T.precinct.heatDecay || 0} heat/night`, '🌉 bridge', '🌳 park (blocked)',
-      `🎩 HQ +${c.combat.hqBonus} def`, `<i class="neonmark">$</i> racket`, `🛡 safehouse +${B.safehouse.defense}`, ...(B.front ? ['🏛 front'] : []),
+      `⚓ docks ${inc('docks')}${T.docks.recruitCost ? ` · hire $${T.docks.recruitCost}` : ''}`, ...(c.map.precincts ? [`🚓 precinct −${T.precinct.heatDecay || 0} heat/night`] : []), '🌉 bridge', '🌳 park (blocked)',
+      `🎩 HQ +${c.combat.hqBonus} def`, `<i class="neonmark">$</i> racket`, ...(B.safehouse ? [`🛡 safehouse +${B.safehouse.defense}`] : []), ...(B.front ? ['🏛 front'] : []), '🕴 Feds target',
       '📜 contract', '🔥 on a roll', '<i class="hatch"></i> cut off', '<span style="color:var(--fail)">⚠ threatened</span>',
     ].map(s => `<span>${s}</span>`).join('');
   }
@@ -953,9 +974,9 @@
     const howto = `<ul>
       <li><b>Take blocks.</b> Left-click your block, then right-click a glowing neighbour. Each side adds a die, and the tooltip shows your <b style="color:var(--win)">WIN %</b>. Scroll to send more goons. Win by ${c.combat.momentumMargin}+ and the crew is <b>🔥 on a roll</b>: it can attack again.</li>
       <li><b>Score in eras.</b> ${E.count} eras of ${E.nights} nights. Each era ends with ★ for turf rank (${E.turf.join('/')}) and income rank (${E.income.join('/')}). A rival HQ is worth +${c.hqFall.points}★. Most ★ wins, or own ${Math.round(c.victory.dominance * 100)}% of the city to win on the spot.</li>
-      <li><b>Spend.</b> <kbd>R</kbd> hires a goon. Each block takes one business: <kbd>K</kbd> racket $${B.racket.cost} (${B.racket.incomeMult}× income, looted if the block falls) or <kbd>S</kbd> safehouse $${B.safehouse.cost} (+${B.safehouse.defense} defence).</li>
-      <li><b>Stay connected.</b> Only blocks linked to your HQ pay. ⚓ Docks hire goons for $${T.docks.recruitCost}. A 🚓 precinct you own cools −${T.precinct.heatDecay} heat a night (+${T.precinct.takeHeat} heat to take it). 🌉 Bridges are the only way over the river.</li>
-      <li><b>Heat is your raid chance:</b> ${Math.round(h.raidChancePerHeat * 100)}% per point when you end the night. <kbd>B</kbd> bribes once a night for −${h.bribeAmount} heat.</li>
+      <li><b>Spend.</b> <kbd>R</kbd> hires a goon ($${c.economy.recruitCost}). <kbd>K</kbd> builds a racket ($${B.racket.cost}): ${B.racket.incomeMult}× income, but whoever takes the block loots $${B.racket.loot}.</li>
+      <li><b>Stay connected.</b> Only blocks linked to your HQ pay. Past ${c.economy.overheadFrom} blocks, each one costs $${c.economy.overhead} a night in payroll. 🌉 Bridges are the only way over the river.</li>
+      <li><b>The Feds</b> are a street-news event, announced a night ahead. At dawn they raid the boss with the <b>most blocks</b>: the ${h.raidStacks} biggest crews are halved and ${h.raidRackets} rackets shut. Their targets are marked 🕴 on the map.</li>
       <li><b>Read the street news.</b> A 📜 contract pays $${ce.cash} and ${ce.points}★ to whoever holds the marked block at dawn.</li>
     </ul>`;
     if (help && S && !S.over) {
@@ -1019,7 +1040,7 @@
       <div class="stats"><span>Blocks taken / peak turf</span><span>${st.taken} / ${st.peakTiles}</span>
       <span>Fights / upsets</span><span>${st.rolls || 0} / ${st.upsets || 0}</span><span>Goons hired</span><span>${st.recruited}</span>
       <span>Businesses built / rival rackets looted</span><span>${st.builds || 0} / ${st.loots || 0}</span>
-      <span>Bribes / raids</span><span>${st.bribes} / ${st.raids}</span><span>Difficulty · seed</span><span>${S.difficulty || 'normal'} · ${S.seed}</span></div>
+      <span>Feds raids on you</span><span>${st.raids}</span><span>Difficulty · seed</span><span>${S.difficulty || 'normal'} · ${S.seed}</span></div>
       <div class="row"><button class="btn big" id="ovGo">Play again ▸</button><button class="btn" id="ovSame">Same city</button><button class="btn" id="ovLook">Look at the map</button></div>`,
       () => newGame(), 'over'), delay);
     setTimeout(() => {

@@ -10,7 +10,7 @@
       river: true, bridges: 3,     // a river splits the city; bridges are chokepoints
       casinos: 3,                  // the richest districts nearest the centre
       parks: 6,                    // impassable districts
-      precincts: 3,                // capturable: owning one cools your heat
+      precincts: 0,                // round 6: cut along with heat (they only existed to cool it)
       hqInset: 0.28,               // HQs sit this far in from each corner
       minHqDistance: 5,            // steps between neighbouring HQs (at least)
       fairRadius: 4,               // fairness check: value of blocks within this many steps of each HQ
@@ -24,7 +24,7 @@
       shop:     { label: 'Shops',     income: 2, locals: 1, passable: true },
       club:     { label: 'Nightclub', income: 3, locals: 3, passable: true },
       casino:   { label: 'Casino',    income: 5, locals: 4, passable: true, incomeDice: [2, 6, -2] }, // pays 2d6-2
-      docks:    { label: 'Docks',     income: 2, locals: 2, passable: true, recruitCost: 2 },        // cheap goons: contested
+      docks:    { label: 'Docks',     income: 2, locals: 2, passable: true },                        // round 6: the $2-hire rule made no difference
       precinct: { label: 'Precinct',  income: 0, locals: 5, passable: true, heatDecay: 2, takeHeat: 3 }, // buy the cops
       bridge:   { label: 'Bridge',    income: 0, locals: 0, passable: true },
       hq:       { label: 'HQ',        income: 3, locals: 0, passable: true },
@@ -49,36 +49,39 @@
       hqBonus: 6,                  // defence bonus of a boss's HQ
     },
 
-    // One business per block: the economy-vs-strength choice.
+    // Businesses: one per block. Round 6 cut the safehouse (no measurable effect in the sims).
     business: {
-      racket:    { label: 'Racket',    key: 'K', cost: 8, incomeMult: 2, loot: 8, text: '2× income. Raids shut it, and whoever takes the block loots $8.' },
-      safehouse: { label: 'Safehouse', key: 'S', cost: 6, defense: 2, text: '+2 defence' },
+      racket:    { label: 'Racket',    key: 'K', cost: 8, incomeMult: 2, loot: 8, text: '2× income. The Feds shut it, and whoever takes the block loots $8.' },
     },
 
+    // Round 6: personal heat and random raids are OFF. The only police is the Feds street-news
+    // event, which raids the boss with the most blocks (announced a night ahead).
+    // raidStacks / raidRackets still say what a Feds raid hits. Set enabled:true and restore
+    // raidChancePerHeat 0.04, hitRival 2, hitHQ 3, bribesPerNight 1 to bring heat back.
     heat: {
+      enabled: false,
       max: 10,
-      raidChancePerHeat: 0.04,     // end of your night: raid chance = heat x this
-      takeNeutral: 0,              // grabbing unowned blocks is quiet; heat comes from hitting rivals
-      hitRival: 2,
-      hitHQ: 3,
+      raidChancePerHeat: 0,        // was 0.04: end of your night, raid chance = heat x this
+      takeNeutral: 0,
+      hitRival: 0,
+      hitHQ: 0,
       decay: 2,                    // per night (+ precincts you own)
       raidStacks: 3,               // a raid halves your N biggest crews
       raidRackets: 2,              // ...and shuts down your N richest rackets
-      raidResetTo: 2,
+      raidResetTo: 0,
       bribeCost: 5,                // pay off the cops once a night...
       bribeAmount: 4,              // ...and your heat drops by this much
-      bribesPerNight: 1,
+      bribesPerNight: 0,
     },
 
     // Street news: one event per night, announced a night ahead. weight = [era1, era2, era3]
     // (the deck escalates). Modifiers: attackBonus, heatMult, incomeMult, fedsRaid, contract.
     events: [
-      { id: 'quiet',     weight: [4, 2, 1], label: 'Quiet night', text: 'Nothing moving tonight.' },
+      { id: 'quiet',     weight: [5, 4, 3], label: 'Quiet night', text: 'Nothing moving tonight.' },
       { id: 'contract',  weight: [3, 3, 2], label: 'Contract',    text: 'Whoever holds the marked block at dawn collects $10 and 1 point.', contract: { cash: 10, points: 1 } },
       { id: 'boom',      weight: [2, 2, 1], label: 'Boom times',  text: 'The money is flowing. All income +50%.', incomeMult: 1.5 },
       { id: 'gangwar',   weight: [1, 2, 3], label: 'Gang war',    text: 'Blood in the streets: +1 to every attack roll.', attackBonus: 1 },
-      { id: 'crackdown', weight: [1, 2, 2], label: 'Crackdown',   text: 'Cops on every corner. Heat gains are doubled.', heatMult: 2 },
-      { id: 'feds',      weight: [0, 1, 2], label: 'The Feds',    text: 'At dawn the Feds raid whoever has the most heat.', fedsRaid: true },
+      { id: 'feds',      weight: [0, 2, 3], label: 'The Feds',    text: 'At dawn the Feds raid the boss with the most blocks.', fedsRaid: true },
     ],
 
     // Three eras; at the end of each, bosses score points by rank. Most points after the last era wins.

@@ -186,13 +186,18 @@
     return { ok: true };
   }
 
+  // The Feds go after the boss with the most blocks (ties: most points, then lowest seat).
+  function fedsTarget(s) {
+    const alive = s.players.filter(q => q.alive);
+    if (!alive.length) return -1;
+    alive.sort((a, b) => owned(s, b.id).length - owned(s, a.id).length || b.points - a.points || a.id - b.id);
+    return alive[0].id;
+  }
+
   // Between nights: Feds, contract payout, era scoring, then tomorrow's news.
   function dawn(s) {
     const ev = curEvent(s), done = s.night - 1; // the night that just ended
-    if (ev.fedsRaid) {
-      const hot = s.players.filter(q => q.alive && q.heat > 0).sort((a, b) => b.heat - a.heat)[0];
-      if (hot) raid(s, hot.id, 'feds');
-    }
+    if (ev.fedsRaid) { const t = fedsTarget(s); if (t >= 0) raid(s, t, 'feds'); }
     if (ev.contract && s.contract >= 0) {
       const t = s.tiles[s.contract];
       if (t.owner >= 0) {
@@ -453,7 +458,7 @@
 
   const Engine = {
     newGame, endTurn, recruit, bribe, build, canBuild, racket, move, previewMove, fightOdds, tileIncome,
-    curEvent, eventById, raidChance, bribeCost, raidStackTiles, raidRacketTiles, defBonus, recruitCostAt, isHQ,
+    curEvent, eventById, raidChance, bribeCost, fedsTarget, raidStackTiles, raidRacketTiles, defBonus, recruitCostAt, isHQ,
     neighbors, owned, fresh, incomeOf, heatForecast, connectedSet, targetsFrom, distances,
     walkableCount, mostTurf, leader, eraStandings, eraOf, maxNights, passable, rng,
     drainEvents: s => s.events.splice(0, s.events.length),
