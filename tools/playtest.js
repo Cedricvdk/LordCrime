@@ -6,7 +6,8 @@
 //
 //    node tools/playtest.js [--out=DIR] [--nights=6] [--seed=42]
 //                           [--diff=normal] [--w=1366] [--h=768] [--fresh]
-//                           [--profile=grabber|newbie|builder]
+//                           [--profile=grabber|newbie|builder] [--every]
+//  --every   also screenshot the start of every night (catches HQ falls, era cards)
 //
 //  Profiles (how the bot plays — different people, different screens):
 //    grabber  hires on the front line, attacks anything >= 55%, bribes at heat 6
@@ -99,6 +100,9 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html');
       await page.waitForTimeout(150);
     }
     if (await page.evaluate(() => TurfUI.state.over)) break;
+    await page.waitForTimeout(900); // era cards open ~0.7 s after the rivals finish
+    if (await overlayOpen()) { await shot('overlay-n' + night, 'a card popped up'); await page.click('#ovGo'); await page.waitForTimeout(300); }
+    if (arg('every', false)) await shot('start-n' + night, 'start of night ' + night);
     const acts = [];
     // the bot bribes when the raid chance is scary, like a careful player
     const st0 = await snapshot();
