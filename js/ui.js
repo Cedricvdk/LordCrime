@@ -918,7 +918,7 @@
   }
 
   // debug hook for the console / tests
-  window.TurfUI = { get state() { return S; }, newGame, render, UI_CFG, tileEl: id => tileEls[id], point: id => screenPoint(id) };
+  window.TurfUI = { get state() { return S; }, get sel() { return sel; }, get myTurn() { return myTurn(); }, get aiBusy() { return aiBusy; }, moveButton: 'left', newGame, render, UI_CFG, tileEl: id => tileEls[id], point: id => screenPoint(id) };
 
   // boot: show a city behind the start card
   S = Engine.newGame(CONFIG); S.difficulty = difficulty; buildBoard(); renderLegend(); Engine.drainEvents(S); render();

@@ -1,0 +1,170 @@
+#!/usr/bin/env node
+// =====================================================================
+//  TURF playtest bot — plays the real game in headless Chromium through
+//  real mouse clicks and key presses, and saves screenshots + a log.
+//  Meant for UX review: what does a player actually SEE at each moment?
+//
+//    node tools/playtest.js [--out=DIR] [--nights=6] [--seed=42]
+//                           [--diff=normal] [--w=1366] [--h=768] [--fresh]
+//                           [--profile=grabber|newbie|builder]
+//
+//  Profiles (how the bot plays — different people, different screens):
+//    grabber  hires on the front line, attacks anything >= 55%, bribes at heat 6
+//    newbie   timid: only attacks >= 80%, hires one goon at a time, never bribes
+//    builder  economy first: builds rackets/fronts inside its turf, bribes at heat 4
+//
+//  --fresh   wipe localStorage first (a true first-time player)
+//  Output: DIR/NN-name.png screenshots and DIR/log.json (per-night state,
+//  console errors, what the bot did). Default DIR: /tmp/turf-playtest.
+//  Needs Playwright with Chromium (preinstalled in the cloud sandbox).
+// =====================================================================
+'use strict';
+const path = require('path'), fs = require('fs');
+const { chromium } = require('playwright');
+
+const arg = (k, d) => { const a = process.argv.find(x => x.startsWith('--' + k + '=')); return a ? a.split('=')[1] : (process.argv.includes('--' + k) ? true : d); };
+const OUT = path.resolve(arg('out', '/tmp/turf-playtest'));
+const NIGHTS = +arg('nights', 6), SEED = arg('seed', '42'), DIFF = arg('diff', 'normal');
+const W = +arg('w', 1366), H = +arg('h', 768);
+const PROFILES = {
+  grabber: { minWin: 0.55, bribeAt: 6, hireBig: 20, hireMin: 8, build: null },
+  newbie:  { minWin: 0.80, bribeAt: 99, hireBig: 999, hireMin: 10, build: null },
+  builder: { minWin: 0.65, bribeAt: 4, hireBig: 30, hireMin: 14, build: ['k', 'f'] },
+};
+const PROF_NAME = arg('profile', 'grabber'), PROF = PROFILES[PROF_NAME] || PROFILES.grabber;
+const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html');
+
+(async () => {
+  fs.mkdirSync(OUT, { recursive: true });
+  fs.readdirSync(OUT).filter(f => f.endsWith('.png')).forEach(f => fs.unlinkSync(path.join(OUT, f)));
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: W, height: H } });
+  const log = { profile: PROF_NAME, seed: SEED, difficulty: DIFF, viewport: [W, H], errors: [], nights: [], shots: [] };
+  page.on('pageerror', e => log.errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error') log.errors.push(m.text()); });
+  let n = 0;
+  const shot = async (name, note) => {
+    const f = `${String(++n).padStart(2, '0')}-${name}.png`;
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: path.join(OUT, f) });
+    log.shots.push({ file: f, note: note || '' });
+  };
+  const overlayOpen = () => page.evaluate(() => !document.getElementById('overlay').classList.contains('hidden'));
+
+  if (arg('fresh', false)) { await page.goto(INDEX); await page.evaluate(() => localStorage.clear()); }
+  await page.goto(INDEX);
+  await page.waitForTimeout(500);
+  await shot('start', 'start card, as a first-time player sees it');
+
+  // difficulty + seed, then start
+  const diffBtn = await page.$(`[data-diff="${DIFF}"]`); if (diffBtn) await diffBtn.click();
+  await page.fill('#seedIn', String(SEED));
+  await page.click('#ovGo');
+  await page.waitForTimeout(600);
+  await shot('night1', 'first look at the board, nothing selected');
+
+  const moveBtn = await page.evaluate(() => (window.TurfUI && TurfUI.moveButton) || 'left');
+  const clickTile = async (id, button) => {
+    const p = await page.evaluate(i => TurfUI.point(i), id);
+    await page.mouse.move(p.x, p.y);
+    await page.waitForTimeout(60);
+    await page.mouse.click(p.x, p.y, { button: button || 'left' });
+  };
+  const hoverTile = async id => { const p = await page.evaluate(i => TurfUI.point(i), id); await page.mouse.move(p.x, p.y); };
+
+  // pick this night's attacks: best odds first, only decent ones
+  const plan = () => page.evaluate(() => {
+    const S = TurfUI.state, out = [];
+    Engine.owned(S, 0).forEach(t => {
+      if (Engine.fresh(t) <= 0) return;
+      Engine.targetsFrom(S, 0, t.id).forEach(to => {
+        const n = Engine.fresh(t), pv = Engine.previewMove(S, 0, t.id, to, n);
+        if (pv.ok && pv.kind !== 'move') out.push({ from: t.id, to, winP: pv.winP, kind: pv.kind });
+      });
+    });
+    return out.sort((a, b) => b.winP - a.winP)[0] || null;
+  });
+  const snapshot = () => page.evaluate(() => {
+    const S = TurfUI.state, p = S.players[0];
+    return { night: S.night, cash: p.cash, heat: p.heat, blocks: Engine.owned(S, 0).length, points: p.points, event: S.event, nextEvent: S.nextEvent, over: S.over,
+      rivals: S.players.slice(1).map(q => ({ name: q.name, blocks: Engine.owned(S, q.id).length, points: q.points })) };
+  });
+
+  for (let night = 1; night <= NIGHTS; night++) {
+    // wait for our turn (AI nights run between), clearing era / game-over cards
+    for (let i = 0; i < 400; i++) {
+      if (await overlayOpen()) { await shot('overlay-n' + night, 'a card popped up'); await page.click('#ovGo'); await page.waitForTimeout(300); }
+      if (await page.evaluate(() => TurfUI.myTurn || TurfUI.state.over)) break;
+      if (await page.isVisible('#skipBtn')) await page.click('#skipBtn').catch(() => {});
+      await page.waitForTimeout(150);
+    }
+    if (await page.evaluate(() => TurfUI.state.over)) break;
+    const acts = [];
+    // the bot bribes when the raid chance is scary, like a careful player
+    const st0 = await snapshot();
+    if (st0.heat >= PROF.bribeAt && st0.cash >= 5) { await page.keyboard.press('b'); acts.push('bribe'); }
+    // builder: put a business on an interior block (no enemy next door)
+    if (PROF.build) {
+      const inner = await page.evaluate(() => {
+        const S = TurfUI.state;
+        const t = Engine.owned(S, 0).find(t => !t.biz && !Engine.isHQ(S, t) && Engine.neighbors(S, t.id).every(n => S.tiles[n].owner === 0 || S.tiles[n].owner < 0 && !Engine.passable(S, S.tiles[n])));
+        return t ? t.id : null;
+      });
+      if (inner != null && st0.cash >= 12) {
+        await clickTile(inner, 'left');
+        await page.keyboard.press(PROF.build[night % PROF.build.length]);
+        acts.push('build at ' + inner);
+        if (!log.shots.some(x => x.file.includes('built'))) await shot('built', 'after building a business');
+        await page.keyboard.press('Escape');
+      }
+    }
+    // hire with spare cash on the frontline block facing the softest target (keep $5 for a bribe)
+    const front = await page.evaluate(() => {
+      const S = TurfUI.state; let best = null;
+      Engine.owned(S, 0).forEach(t => Engine.neighbors(S, t.id).forEach(to => {
+        const d = S.tiles[to]; if (d.owner === 0 || !Engine.passable(S, d)) return;
+        const v = d.goons + Engine.defBonus(S, d) - (d.owner < 0 ? 1 : 0);
+        if (!best || v < best.v) best = { id: t.id, v };
+      }));
+      return best && best.id;
+    });
+    if (front != null) {
+      await clickTile(front, 'left');
+      for (let k = 0; k < 8; k++) {
+        const c = (await snapshot()).cash;
+        if (c >= PROF.hireBig) await page.keyboard.press('Shift+R'); else if (c >= PROF.hireMin) await page.keyboard.press('r'); else break;
+        await page.waitForTimeout(80);
+      }
+      acts.push('hire at ' + front);
+      if (night === 2) await shot('hired', 'after hiring goons on a frontline block');
+      await page.keyboard.press('Escape');
+    }
+    for (let k = 0; k < 6; k++) {
+      const a = await plan();
+      if (!a || a.winP < PROF.minWin) break;
+      await clickTile(a.from, 'left');
+      if (night === 1 && k === 0) await shot('selected', 'own block selected: targets glow, send panel shows');
+      await hoverTile(a.to);
+      if (night === 1 && k === 0) await shot('hover-target', 'hovering a target: the odds tooltip');
+      await clickTile(a.to, moveBtn);
+      acts.push(`${a.kind} ${a.from}->${a.to} @${Math.round(a.winP * 100)}%`);
+      await page.waitForTimeout(250);
+      if (night === 1 && k === 0) await shot('after-fight', 'right after the first fight');
+    }
+    // spend leftover cash on goons at a frontline block
+    const st = await snapshot();
+    if (st.cash >= 6) { const id = await page.evaluate(() => TurfUI.sel); if (id >= 0) { await page.keyboard.press('r'); acts.push('hire'); } }
+    if (night <= 3 || night === NIGHTS) await shot('end-of-night' + night, 'before pressing End Night');
+    log.nights.push({ ...(await snapshot()), actions: acts });
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(300);
+    if (night === 1) await shot('rivals-moving', 'rivals take their turns');
+  }
+  await page.waitForTimeout(500);
+  await shot('final', 'where the game stands at the end of the run');
+  fs.writeFileSync(path.join(OUT, 'log.json'), JSON.stringify(log, null, 2));
+  console.log(`playtest: ${log.nights.length} nights, ${log.shots.length} screenshots, ${log.errors.length} console errors -> ${OUT}`);
+  if (log.errors.length) console.log('errors:', log.errors.slice(0, 5));
+  await browser.close();
+})().catch(e => { console.error(e); process.exit(1); });
