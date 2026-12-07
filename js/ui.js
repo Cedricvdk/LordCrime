@@ -118,6 +118,7 @@
       d1.forEach(n => { const o = S.tiles[n]; if (o.owner > 0) by[o.owner] = (by[o.owner] || 0) + o.goons; });
       d2.forEach(n => { const o = S.tiles[n]; if (o.owner > 0) by[o.owner] = (by[o.owner] || 0) + Math.max(0, o.goons - 2) * 0.6; });
       let worst = 0, who = -1;
+      Object.keys(by).forEach(pid => { by[pid] += Math.floor(S.players[pid].cash / S.cfg.economy.recruitCost) * 0.5; }); // half of what they could hire
       Object.keys(by).forEach(pid => { const p = Engine.fightOdds(S, Math.round(by[pid]), hq.goons, Engine.defBonus(S, hq), atk).winP; if (p > worst) { worst = p; who = +pid; } });
       if (worst >= UI_CFG.threatP) {
         out.set(hq.id, Math.max(worst, out.get(hq.id) || 0));
@@ -134,11 +135,16 @@
     Engine.drainEvents(S);
     select(-1); addLog({ cls: 'minor', html: '↶ undone' }); render();
   }
-  const HQ_KEEP = 3; // by default an HQ sends all but this many goons (a stripped HQ falls fast)
-  const sendCount = t => {
+  const HQ_KEEP = 3; // once a rival is within two steps, the HQ's default send leaves this many home
+  function rivalNearHQ(t) {
+    const d1 = Engine.neighbors(S, t.id);
+    return d1.some(n => S.tiles[n].owner > 0 || Engine.neighbors(S, n).some(m => S.tiles[m].owner > 0));
+  }
+  const sendCount = t => { // 0 = the HQ is guarding (scroll up to send anyway)
     const f = Engine.fresh(t);
     if (sendN != null) return Math.max(1, Math.min(sendN, f));
-    return S && Engine.isHQ(S, t) && t.owner === HUMAN ? Math.max(1, Math.min(f, t.goons - HQ_KEEP)) : f;
+    if (S && Engine.isHQ(S, t) && t.owner === HUMAN && rivalNearHQ(t)) return Math.max(0, Math.min(f, t.goons - HQ_KEEP));
+    return f;
   };
 
   // ---------- fallback AI (only if js/ai.js is missing or broken) ----------
@@ -383,7 +389,7 @@
       if (coach && S.night === 1 && !coach.took && sel < 0 && isHQ && t.owner === HUMAN) cls.push('coachme');
       if (t.id === sel) { cls.push('sel'); ol += ' sel'; }
       else if (targets.has(t.id)) {
-        const pv = Engine.previewMove(S, HUMAN, sel, t.id, sendCount(selT));
+        const pv = Engine.previewMove(S, HUMAN, sel, t.id, Math.max(1, sendCount(selT)));
         cls.push('target');
         if (pv.kind === 'move') ol += ' target friend';
         else { const b = band(pv.winP); ol += ' target ' + b; odds = pct(pv.winP); oc = BANDC[b]; }
@@ -409,7 +415,7 @@
       q.count.classList.toggle('spent', !!owner && t.goons > 0 && Engine.fresh(t) === 0 && t.tired > 0);
       q.count.classList.toggle('zero', t.goons === 0);
       setText(q.tired, owner && t.tired > 0 ? '💤' : '');
-      setText(q.biz, t.biz ? BIZ_ICON[t.biz] : '');
+      setText(q.biz, t.biz ? BIZ_ICON[t.biz] : isHQ ? '+' + Engine.defBonus(S, t) : '');
       q.biz.setAttribute('class', 'biz' + (t.biz ? ' ' + t.biz : ''));
       setText(q.threat, threats.has(t.id) ? '⚠' : '');
       setText(q.roll, rolling ? '🔥' : '');
@@ -560,6 +566,13 @@
     const selT = sel >= 0 ? S.tiles[sel] : null;
     if (!selT || hover < 0 || hover === sel || !myTurn() || !Engine.targetsFrom(S, HUMAN, sel).includes(hover)) { tip.classList.add('hidden'); return; }
     const d = S.tiles[hover], n = sendCount(selT), f = Engine.fresh(selT);
+    if (n < 1) { // HQ guard
+      tip.style.setProperty('--c', '#f0b83a');
+      tip.innerHTML = `<div class="v">🎩 HQ GUARD</div><div class="m">${HQ_KEEP} goons stay home while a rival is near.</div><div class="d">Scroll up to send some anyway.</div>`;
+      tip.classList.remove('hidden');
+      const bx = relRect(tileEls[hover]); tip.style.left = (bx.x + bx.w + 8) + 'px'; tip.style.top = bx.y + 'px';
+      return;
+    }
     const pv = Engine.previewMove(S, HUMAN, sel, hover, n);
     if (!pv.ok) { tip.classList.add('hidden'); return; }
     let html, col;
@@ -756,6 +769,7 @@
   function doBuild(kind) { if (sel >= 0) act(() => Engine.build(S, HUMAN, sel, kind)); }
   function doMove(to) {
     const from = sel, t = S.tiles[from];
+    if (sendCount(t) < 1) { flashHint(`Your 🎩 HQ keeps ${HQ_KEEP} goons home while a rival is near. Scroll up to send anyway.`); return; }
     snapshot();
     const r = Engine.move(S, HUMAN, from, to, sendCount(t));
     if (!r.ok) { undoStack.pop(); flashHint(why(r.reason)); return; }
@@ -829,7 +843,9 @@
       });
       addLog({ cls: 'recap', html: 'While you slept: ' + parts.join(' · ') });
       const th = threatened().size;
-      if (th) flashHint(`⚠ ${th} of your block${th > 1 ? 's are' : ' is'} under threat. Reinforce or strike first.`);
+      const hqT = S.tiles.find(t => t.owner === HUMAN && Engine.isHQ(S, t));
+      if (hqT && threatened().has(hqT.id)) flashHint(`⚠ Your 🎩 HQ is under threat (${pct(threatened().get(hqT.id))}). Hire there (${K('R')}) or keep goons home.`);
+      else if (th) flashHint(`⚠ ${th} of your blocks ${th > 1 ? 'are' : 'is'} under threat. Reinforce or strike first.`);
     }
     nightRecap = null;
     aiBusy = false; fast = false;

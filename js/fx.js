@@ -381,7 +381,6 @@
       const pron = /^Mama|^Ma |Rosa|Lady|Madam/i.test(victim.name) ? 'SHE' : 'HE';
       const flee = ev.newHq >= 0 ? (me ? ' — YOU FLEE' : ` — ${pron} FLEES`) : '';
       banner(me ? 'YOUR HQ FALLS' + flee : `${victim.name.toUpperCase()}'S HQ FALLS${flee}`, killerC, big, big ? 2600 : 1800);
-      if (from >= 0 && ev.cash > 0) floater(ui.tileEl(from), `+$${ev.cash}  +${ev.points}★`, killerC, { big: true, delay: 300, ms: 1500, rise: 50 });
       if (ev.newHq >= 0 && !ui.fast) setTimeout(() => { const n = ui.tileEl(ev.newHq); pulse(n, 'fx-pop', 600); floater(n, '🎩 flees here', victim.color, { rise: 30, ms: 1400 }); }, 900);
       shake(big);
       sfx('stinger', big ? 1 : 0.5);
