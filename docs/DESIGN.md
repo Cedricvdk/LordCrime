@@ -48,5 +48,6 @@ Sources: `docs/feedback-r4.md` (critic) and `docs/research-r2.md` (comparable ga
 | `js/engine.js` | Pure rules with no DOM. Produces events that the UI and effects consume. |
 | `js/ai.js` | Bot personalities: aggressive (turf and hits), greedy (economy), cautious (defence and contracts). |
 | `js/ui.js`, `css/`, `index.html` | SVG city map and input. |
+| `js/tutorial.js` | Illustrated "How to play" guide (inline SVG pictures, numbers read from `CONFIG`). Opened from the start card and the `H` rules card. |
 | `js/fx.js`, `css/fx.css` | Juice and synthesized sound. They only listen to engine events. |
 | `tools/sim.js` | Headless balance runs: `node tools/sim.js 300`, `--p0=dumb`, `--override=a.b=1`, `--test`. |

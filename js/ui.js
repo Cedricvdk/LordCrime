@@ -835,19 +835,21 @@
       <li><b>Heat = raid chance</b> (${Math.round(h.raidChancePerHeat * 100)}%/point) when you end the night; <kbd>B</kbd> bribes once a night. <b>Read the paper:</b> 📜 contracts pay $${ce.cash} +${ce.points}★ to whoever holds the marked block at dawn.</li>
     </ul>`;
     if (help && S && !S.over) {
-      overlay(`<h2>How to play</h2>${howto}<div class="row"><button class="btn big" id="ovGo">Back to the streets</button></div>`, () => { markHowto(); hideOverlay(); });
+      overlay(`<h2>How to play</h2>${howto}<div class="row"><button class="btn big" id="ovGo">Back to the streets</button><button class="btn ghost" id="tutBtn">📖 Picture guide</button></div>`, () => { markHowto(); hideOverlay(); });
+      $('tutBtn').onclick = () => Tutorial.open(c, () => showStart(true));
       return;
     }
     const first = !seenHowto();
     overlay(`<h1>TURF</h1><div class="tag">Night falls on the city. Three rival bosses want it. So do you.</div>
       ${first ? howto : `<div class="muted" style="margin-bottom:14px">Press <kbd>H</kbd> any time for the rules.</div>`}
-      <div class="row diff"><span class="muted">Rivals:</span>${DIFFS.map(d => `<button class="btn${d === difficulty ? ' on' : ''}" data-diff="${d}">${d[0].toUpperCase() + d.slice(1)}</button>`).join('')}</div>
+      <div class="row diff"><span class="muted">Rivals:</span>${DIFFS.map(d => `<button class="btn${d === difficulty ? ' on' : ''}" data-diff="${d}">${d[0].toUpperCase() + d.slice(1)}</button>`).join('')}<div class="spacer"></div><button class="btn ghost" id="tutBtn" title="An illustrated guide to the rules">📖 How to play</button></div>
       <div class="row"><button class="btn big" id="ovGo">New game ▸</button>
       <input id="seedIn" placeholder="seed (optional)" inputmode="numeric"></div>`, () => {
       markHowto();
       const v = $('seedIn').value.trim();
       newGame(v === '' ? null : (parseInt(v, 10) || hashStr(v)));
     });
+    $('tutBtn').onclick = () => { markHowto(); Tutorial.open(c, () => showStart(false)); };
     document.querySelectorAll('[data-diff]').forEach(b => b.onclick = () => {
       difficulty = b.dataset.diff; setDiff(difficulty);
       document.querySelectorAll('[data-diff]').forEach(x => x.classList.toggle('on', x === b));

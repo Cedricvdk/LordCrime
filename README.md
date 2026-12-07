@@ -3,7 +3,7 @@
 A 30-minute mob-boss strategy game. You play against three AI bosses in a generated city of winding streets. Paint the city in your colour, build a criminal economy, and outscore your rivals over three eras.
 
 - **Play:** open `index.html` in a browser. No build step and no installs. The older v3 (10×10 grid, about 15 minutes) is still playable at `archive/v3/index.html`.
-- **Rules:** press `H` in the game, or read [docs/DESIGN.md](docs/DESIGN.md).
+- **Rules:** click **📖 How to play** on the start screen for an illustrated guide, press `H` in the game, or read [docs/DESIGN.md](docs/DESIGN.md).
 - **Tune:** every number is in `js/config.js`. The city generator's settings are under `map`.
 - **Balance check:**
   - `node tools/sim.js 300` runs a batch of bot games.
