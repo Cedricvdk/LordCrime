@@ -29,6 +29,7 @@
   const coachDone = () => { try { return localStorage.getItem(COACH_KEY) === 'done'; } catch (e) { return false; } };
   const retireCoach = () => { coach = null; try { localStorage.setItem(COACH_KEY, 'done'); } catch (e) { /* ignore */ } };
   let coach = null;        // { took, hired, built } while the coach runs
+  let pendingEra = null;   // era scoring that happened while AI turns were fast-forwarded
   let notices = [];        // one-off explanations, shown one at a time in the hint bar on your turn
   let noticeAt = 0;        // when the head of the queue was first shown (0 = not yet)
   let reveal = {};         // which systems this game has queued an explanation for (heat, cut, specials)
@@ -109,6 +110,20 @@
       const p = Engine.fightOdds(S, best, t.goons, Engine.defBonus(S, t), atk).winP;
       if (p >= UI_CFG.threatP) out.set(t.id, p);
     });
+    // HQ: look two steps out, like the AI does (a crew on a roll can chain in)
+    const hq = S.tiles.find(t => t.owner === HUMAN && Engine.isHQ(S, t));
+    if (hq) {
+      const by = {}, d1 = new Set(Engine.neighbors(S, hq.id)), d2 = new Set();
+      d1.forEach(n => Engine.neighbors(S, n).forEach(m => { if (m !== hq.id && !d1.has(m)) d2.add(m); }));
+      d1.forEach(n => { const o = S.tiles[n]; if (o.owner > 0) by[o.owner] = (by[o.owner] || 0) + o.goons; });
+      d2.forEach(n => { const o = S.tiles[n]; if (o.owner > 0) by[o.owner] = (by[o.owner] || 0) + Math.max(0, o.goons - 2) * 0.6; });
+      let worst = 0, who = -1;
+      Object.keys(by).forEach(pid => { const p = Engine.fightOdds(S, Math.round(by[pid]), hq.goons, Engine.defBonus(S, hq), atk).winP; if (p > worst) { worst = p; who = +pid; } });
+      if (worst >= UI_CFG.threatP) {
+        out.set(hq.id, Math.max(worst, out.get(hq.id) || 0));
+        introduce('hq', `⚠ ${S.players[who].name} has a ${pct(worst)} shot at your 🎩 HQ. Lose it and you lose half your cash. Keep goons home or hire there (${K('R')}).`);
+      }
+    }
     return out;
   }
   function snapshot() { undoStack.push(JSON.stringify({ tiles: S.tiles, players: S.players, stats: S.stats })); }
@@ -119,7 +134,12 @@
     Engine.drainEvents(S);
     select(-1); addLog({ cls: 'minor', html: '↶ undone' }); render();
   }
-  const sendCount = t => { const f = Engine.fresh(t); return sendN == null ? f : Math.max(1, Math.min(sendN, f)); };
+  const HQ_KEEP = 3; // by default an HQ sends all but this many goons (a stripped HQ falls fast)
+  const sendCount = t => {
+    const f = Engine.fresh(t);
+    if (sendN != null) return Math.max(1, Math.min(sendN, f));
+    return S && Engine.isHQ(S, t) && t.owner === HUMAN ? Math.max(1, Math.min(f, t.goons - HQ_KEEP)) : f;
+  };
 
   // ---------- fallback AI (only if js/ai.js is missing or broken) ----------
   const FallbackAI = {
@@ -314,13 +334,14 @@
   const SPECIAL_TIPS = {
     docks: t => `⚓ Docks next door. Goons hired there cost $${t.recruitCost}.`,
     precinct: t => `🚓 Precinct next door. Own it for −${t.heatDecay} heat a night. Taking it costs +${t.takeHeat} heat.`,
-    bridge: () => '🌉 Bridge next door: the only way across the river.',
-    casino: () => '🎰 Casino next door: the richest block in town. It pays a dice roll each night.',
+    bridge: () => '🌉 Bridge next door. Bridges are the only way across the river.',
+    casino: () => '🎰 Casino next door: the richest block in town, paid on a dice roll each night.',
   };
   function introduceSpecials() {
-    if (!S.novice || !myTurn()) return;
+    if (!S.novice || !myTurn() || notices.length) return;
     for (const t of Engine.owned(S, HUMAN)) for (const n of Engine.neighbors(S, t.id)) {
       const d = S.tiles[n]; if (d.owner === HUMAN || !SPECIAL_TIPS[d.type] || reveal['sp-' + d.type]) continue;
+      if (d.type === 'precinct' && !reveal.heat) continue; // heat first, then what cools it
       introduce('sp-' + d.type, SPECIAL_TIPS[d.type](S.cfg.tiles[d.type])); return;
     }
   }
@@ -419,6 +440,7 @@
     $('night').innerHTML = `Era <b>${era + 1}</b> <span class="era">${eraName(era)}</span> · night <b>${inEra}</b>/${E.nights} <span class="dim">(${n}/${Engine.maxNights(S)})</span>`;
     $('night').title = `Era ${era + 1} of ${E.count}: ${eraName(era)}. Each era ends with ★ for turf rank (${E.turf.join('/')}) and income rank (${E.income.join('/')}). Most ★ after night ${Engine.maxNights(S)} wins.`;
     const cut = Engine.owned(S, HUMAN).filter(t => !Engine.connectedSet(S, HUMAN).has(t.id)).reduce((a, t) => a + Engine.tileIncome(S, t), 0);
+    if (inc.payroll > 0) introduce('payroll', `Payroll: every block past ${S.cfg.economy.overheadFrom} costs $${S.cfg.economy.overhead} a night.`);
     if (cut > 0) introduce('cut', `Striped blocks are cut off from your 🎩 HQ and pay nothing: −$${cut} a night. Take back the link.`);
     $('cash').innerHTML = `$<b>${p.cash}</b> <span class="sub">(+${tilde}${inc.net} next night)</span>` +
       (cut > 0 ? ` <span class="sub" style="color:var(--fail)">−$${cut} cut off</span>` : '') +
@@ -599,9 +621,9 @@
       if (anyMove) return `③ Keep taking blocks while you have fresh goons.`;
       return `④ Out of fresh goons. Press <b>End Night</b> (${K('Space')}) to get paid.`;
     }
-    if (n === 2) return !coach.hired ? `You have $${p.cash}. Select a block and press ${K('R')} to hire a goon for $${S.cfg.economy.recruitCost}.`
-      : `📰 The street news (top right) shows tonight's event and tomorrow's. Plan for it.`;
-    if (n === 3 && !coach.built) return `Select a block deep in your turf and press ${K('K')} for a racket (${S.cfg.business.racket.incomeMult}× income) or ${K('S')} for a safehouse (+${S.cfg.business.safehouse.defense} defence).`;
+    if (n === 2) return !coach.hired ? `You have $${p.cash}. Select a block and press ${K('R')} to hire a goon: $${S.cfg.economy.recruitCost}.`
+      : `📰 Street news (top right) shows tonight's event and tomorrow's.`;
+    if (n === 3 && !coach.built) return `Select a block deep in your turf. Press ${K('K')} for a racket (${S.cfg.business.racket.incomeMult}× income) or ${K('S')} for a safehouse (+${S.cfg.business.safehouse.defense} defence).`;
     return null;
   }
   function renderHint() {
@@ -648,7 +670,7 @@
       case 'nightStart': { const e = evById(ev.event); return { cls: 'night', html: `— Night ${ev.night} · Era ${ev.era + 1} · ${e.label} —` }; }
       case 'capture':
         if (ev.kind === 'hitHQ') return { cls: 'big', html: `${who(ev.pid)} stormed ${poss(ev.prevOwner)} HQ${tag}` };
-        if (ev.prevOwner >= 0) return { cls: upset ? 'big' : '', html: `${who(ev.pid)} ${pick(['muscled into', 'shot up', 'took over'])} ${poss(ev.prevOwner)} ${tileName(t)}${tag}` };
+        if (ev.prevOwner >= 0) return { cls: upset ? 'big' : '', html: `${who(ev.pid)} hit ${poss(ev.prevOwner)} ${tileName(t)}${tag}` };
         return { cls: upset || ev.momentum ? '' : 'minor', html: `${who(ev.pid)} took the ${tileName(t)}${tag}` };
       case 'repelled': return { cls: upset ? 'big' : '', html: `${cap(who(ev.defender))} ${ev.defender < 0 ? 'ran off' : 'fought off'} ${whom(ev.pid)} at the ${tileName(t)} ${dieFace(ev.roll.a)}vs${dieFace(ev.roll.d)}${tag}` };
       case 'raid': {
@@ -701,7 +723,7 @@
       const d = describe(ev); if (d) addLog(d);
       if (ev.type === 'raid' && ev.pid === HUMAN) {
         const g = ev.hit.reduce((a, h) => a + (h.lost || 0), 0), r = ev.hit.filter(h => h.racket).length;
-        noticeAt = 0; notices.unshift(`🚨 Raided: ${g} goons pinched${r ? `, ${r} racket${r > 1 ? 's' : ''} shut` : ''}. Next time, ${K('B')} bribes the heat down before you end the night.`);
+        noticeAt = 0; notices.unshift(`🚨 Raided: ${g} goons pinched${r ? `, ${r} racket${r > 1 ? 's' : ''} shut` : ''}. Bribe (${K('B')}) before you end the night to cut the odds.`);
       }
       if (ev.type === 'nightStart' && coach && ev.night >= 4) retireCoach();
       if (ev.type === 'era') era = ev;
@@ -709,6 +731,7 @@
     });
     if (S.over || !me().alive) showGameOver();
     else if (era && !(fast || spaceHeld)) showEra(era);
+    else if (era) pendingEra = era; // shown when the AI turns finish
   }
 
   // ---------- player actions ----------
@@ -811,6 +834,7 @@
     nightRecap = null;
     aiBusy = false; fast = false;
     render();
+    if (pendingEra && S && !S.over) { const e = pendingEra; pendingEra = null; showEra(e); }
   }
 
   // ---------- input ----------

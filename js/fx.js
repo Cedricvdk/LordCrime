@@ -283,8 +283,8 @@
       if (ev.pid !== HUMAN) return;
       const s = ui.state;
       if (s.night <= 1) banner('YOUR NIGHT', s.players[HUMAN].color, false, 1300); // only the first time: after that it just covers the board
-      if (ev.income > 0) { floater($('cash'), `+$${ev.income}`, 'var(--win)', { delay: 250, dy: 14, rise: 22 }); sfx('clink', 0.8); }
-      if (ev.bonus > 0) { floater($('cash'), `📦 +$${ev.bonus}`, '#ffe9a6', { delay: 700, dy: 14, rise: 30 }); sfx('coin'); }
+      if (ev.income > 0) { floater($('cash'), `+$${ev.income}`, 'var(--win)', { delay: 250, dy: 30, rise: 14 }); sfx('clink', 0.8); }
+      if (ev.bonus > 0) { floater($('cash'), `📦 +$${ev.bonus}`, '#ffe9a6', { delay: 700, dy: 30, rise: 14 }); sfx('coin'); }
     },
     nightStart(ev, ui) {
       paper(ui, ev);
@@ -347,7 +347,7 @@
       if (ev.pid === HUMAN) {
         const txt = ev.kind === 'racket' ? `RACKET ${B.incomeMult}×` : ev.kind === 'safehouse' ? `🛡 SAFEHOUSE +${B.defense}` : `🏛 FRONT +$${B.income}`;
         floater(el, txt, ev.kind === 'racket' ? '#ff8ce6' : '#cfe3ff', { big: true, rise: 40 });
-        floater($('cash'), `-$${B.cost}`, 'var(--fail)', { dy: 14, rise: 22 });
+        floater($('cash'), `-$${B.cost}`, 'var(--fail)', { dy: 30, rise: 14 });
         sfx('coin');
       } else play('tick', ev, ui);
     },
@@ -362,9 +362,8 @@
       if (mine) sfx('coin');
     },
     era(ev, ui) {
-      const s = ui.state, top = (ev.standings || []).slice().sort((a, b) => b.total - a.total)[0];
-      banner(`END OF ERA ${ev.era + 1}`, (top && colorOf(s, top.pid)) || '#f0b83a', true, ui.fast ? 1000 : 2200);
-      if (!ui.fast) sfx('stinger', 0.7);
+      // the era card (ui.js) carries this moment; a banner on top of it was one overlay too many
+      sfx('stinger', 0.7);
     },
     hqFall(ev, ui) {
       const s = ui.state, victim = s.players[ev.pid], killerC = colorOf(s, ev.by) || '#f0b83a';
@@ -396,7 +395,7 @@
       const m = $('heatMeter');
       pulse(m, 'fx-cool', 700);
       for (let i = 0; i < 4; i++) floater(m, '$', '#7fd89a', { delay: i * 70, rise: 30 + i * 6, dy: (i % 2 ? -4 : 6), ms: 700 });
-      floater($('cash'), `-$${root.Engine ? Engine.bribeCost(ui.state) : ui.state.cfg.heat.bribeCost}`, 'var(--fail)', { dy: 14, rise: 22 });
+      floater($('cash'), `-$${root.Engine ? Engine.bribeCost(ui.state) : ui.state.cfg.heat.bribeCost}`, 'var(--fail)', { dy: 30, rise: 14 });
       sfx('clink');
     },
     raid(ev, ui) {
