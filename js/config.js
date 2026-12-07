@@ -31,6 +31,10 @@
       park:     { label: 'Park',      income: 0, locals: 0, passable: false },
     },
 
+    turns: { rotate: false },      // true: the first seat moves one place each night. Tested in round 3: it did not fix
+                                   // seat 1's edge (that comes from its HQ sitting diagonally opposite you) and it
+                                   // cost the human seat its first-mover edge (normal vs 3x easy 41% -> 31%).
+
     start: { cash: 16, hqGoons: 7, seatCash: [0, 1, 3, 4] }, // later seats get catch-up cash (moving first is an edge)
 
     economy: {
