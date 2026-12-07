@@ -1,7 +1,7 @@
 # TURF: direction
 
 Owned by the design critic. This is the living document: rewrite sections, don't append forever.
-Last review: round 3 (2026-12-07), against commit 04b577d (notice queue, paced coach, Easy first game, calm board).
+Last review: round 4 (2026-12-07), against commit 46fc4e8 (era card queued, HQ keep and notice, payroll 16/$4, `--every`). **This is the handover document for the next session.**
 
 ## 1. North star
 TURF should feel like **running a crew, not a spreadsheet**. On your first night you should understand the whole game in one sentence: *grab blocks, hold them, outscore three bosses.* Every other system (businesses, heat, docks, precincts, contracts) arrives as a story beat when it first matters, and each one forces a choice you can see on the map. A 30-minute game that a newcomer can play from the first click, and that a veteran still thinks about on night 20.
@@ -10,7 +10,7 @@ TURF should feel like **running a crew, not a spreadsheet**. On your first night
 Check every change against these.
 1. **One sentence to start.** Night 1 needs no more than: select a block, send goons, end the night. Anything else waits.
 2. **Teach on contact.** A mechanic (and its UI) appears the first time it affects you, with a single one-line hint. You never see it before then, and you never miss it when it happens.
-3. **One idea per night.** The first game introduces at most one new idea a night. The ramp is about pacing as well as hiding things.
+3. **One idea per night.** The first game introduces at most one new idea a night.
 4. **The map is the UI.** If it changes a decision, it shows on the block. Panels summarise; they never hold the only copy of a fact.
 5. **One gesture, one meaning.** Left click looks and selects. Right click acts. Nothing else moves goons.
 6. **Every cost has a visible cause.** When cash, heat or blocks change, the player can point at what did it before and after.
@@ -20,77 +20,73 @@ Check every change against these.
 ## 3. Feedback log
 | # | Source | Feedback | Verdict | Status |
 |---|---|---|---|---|
-| F1 | Director r5 | Too much information on the first playthrough. | **Agree.** Start card 3 bullets, night-1 HUD about 15 readouts, and since r3 the night-1 board shows about 14 labelled blocks instead of about 100 (`newbie/02-night1`). | done |
-| F2 | Director r5 | Heat isn't clear. | **Agree; now seen in play.** `gN6/11` (Normal, seed 7, 1280×720): first hit fires the 🔥 notice, the top bar reads "Raid 8%" and "Bribe $5: raid 8%→0%". `gN9/11`: "Raid 32%", the bribe button shows 32%→16%, End Night turns red "· raid 32%". One cause, one number, one fix. | done |
-| F3 | Director r5 | Loves the street news. | **Agree.** Keep it. The coach now introduces it on night 2 whether or not you build. | keep |
+| F1 | Director r5 | Too much information on the first playthrough. | **Agree.** Start card has 3 bullets, the night-1 HUD has about 15 readouts, and the board shows about 14 labelled blocks (`nb/02-night1`). | done |
+| F2 | Director r5 | Heat isn't clear. | **Agree.** "Raid N%" plus "Bribe $5: raid N%→M%" in the top bar; seen in play (r3 `gN9/11`, r4 `g7/21`). | done |
+| F3 | Director r5 | Loves the street news. | **Agree.** Keep it. The coach introduces it on night 2 (`nb/08-hired`). | keep |
 | F4 | Director r5 | Left click selects, right click moves or attacks. | **Agree.** Built and consistent. | done |
-| F5 | Director r5 | Are fronts worth it? | **Agree.** Fronts removed, bribe −4. | done |
-| F6 | Owner | AI profiles show play styles. | **Partly.** `grabber --diff=normal --seed=7` now hits rivals from night 5, so heat, bribes and an elimination got coverage. Gap is now the bot's camera, not its play: it only shoots nights 1–3 and the last night, and it presses Skip, which hides the era card (R3-1, R3-5). | partly done |
-| F7 | Owner (mid-r1) | Onboarding isn't good; ease players in. | **Nights 1–3: achieved.** The coach reads ①→②→③ with no regression (`newbie/05`), the board is calm, notices now surface (precinct n1, docks n2, cut-off n6), Easy is preselected, and the newbie ends night 6 with 13 blocks at +$20 (was 6 blocks at +$4). **Nights 4–8: not yet.** Contact arrives and the game teaches nothing about defending: coach ③ "keep taking blocks while you have fresh goons" plus the default "send 10/10" leaves the HQ on 1 goon, and on Easy seed 42 the grabber's HQ falls on night 7 with no warning (`g42n7/11`), then it drops from 13 blocks (n5) to 4 (n10). Two notices also arrive too early: the night-1 precinct line talks about heat before heat exists, and night 2 stacks docks + hiring + paper (3 ideas). | open → R3-2, R3-4 |
-| P1 | Critic r1 | Cut-off poverty trap. | **Done.** The notice fires on time (`newbie/11`: "Striped blocks are cut off… −$4 a night. Take back the link.") and the newbie stays solvent. | done |
-| P3 | Critic r2 | Aggressive at 42% vs dumb seat 0. | **Re-diagnosed; not a diagonal-seat effect.** See sim evidence below: it's a *pair* effect from the river plus aggressive painting unchecked. Fix: payroll (R3-3). Rotation stays off. | open → R3-3 |
-| P4 | Critic r3 | Era card never shows if you press Skip or hold Space on the era's last night. | **Bug.** `flush()` calls `showEra` only when `!(fast \|\| spaceHeld)`, and Skip sets `fast`. The era's scoring is the win condition, and it is reduced to one log line (`gN9/11`: "★ END OF ERA 1: The Deacon +9…"). | open → R3-1 |
-| P5 | Critic r3 | Float clutter. | "+$2" still lands on the cash readout (`g42n7/11`, `grabber/11`). On an HQ fall, the paper card, a "+$3 +2★" float and the "YOUR HQ FALLS" banner all sit on the board at once (`g42n7/11`). "UPSET! 83%" and "+$2/night" stack over the same block (`gN9/11`). | open → R3-4 |
+| F5 | Director r5 | Are fronts worth it? | **Agree.** Fronts removed. | done |
+| F6 | Owner | AI profiles show play styles. | **Done for review purposes.** `--every` now captures each night start and the era card; grabber plays through contact, hits, payroll and an HQ fall. | done |
+| F7 | Owner | Onboarding isn't good; ease players in. | **Nights 1–3: good.** One idea per night: ① ② ③ select/send on n1, street news n2, racket/safehouse n3 (`nb/06`, `nb/08`, `nb/10`); no precinct line before heat. **Nights 4–8: half done.** The era card always lands, payroll is announced. But: (a) the HQ keep slows a newcomer's opening (see P6), and (b) the HQ can still fall unannounced (see P7). | partly → R4-1, R4-2 |
+| P1 | Critic r1 | Cut-off poverty trap. | **Back in a new form.** Cut-off is fine alone, but payroll now counts cut-off blocks, so a stranded block costs $4 and pays $0. `g7/21` (Easy, seed 7, n10): 19 blocks, "+5 next night −$13 cut off −$12 payroll". | open → R4-3 |
+| P3 | Critic r2 | Aggressive seat wins too often vs a weak player. | **Fixed by payroll.** `--p0=dumb` seat 1: 33.3% (seed 12345) and 29.3% (seed 5000), down from 42.8/38.0. | done |
+| P4 | Critic r3 | Era card hidden by Skip. | **Fixed.** `g42/19-overlay-n9` and `g7/19-overlay-n9`: the card shows after skipped AI turns; no END OF ERA banner. | done |
+| P5 | Critic r3 | Overlays stack. | **Mostly fixed.** No float on the cash readout in any r4 frame. HQ fall still stacks the "YOUR HQ FALLS — YOU FLEE" banner, a "+$2 +2★" float and the threat line (`gN7/16-start-n6`). | partly → R4-4 |
+| P6 | Critic r4 | HQ keep-3 costs the newcomer the opening. | **New.** On night 1 no rival is within reach, but the HQ sends 4 of 7, not 6. The newbie (Easy, seed 42) sits on 3 blocks for nights 1–4, has 6 at night 6 (r3: 13) and 8 vs 20/18 at night 8 (`nb/11-end-of-night8`). Also `Math.max(1, …)` in the send default means repeat sends drain the HQ to 1 anyway: the grabber's HQ shows "1" from night 3 to 12 (`g42/12`…`23`). The keep is wrong both ways. | open → R4-1 |
+| P7 | Critic r4 | HQ notice didn't fire before a fall. | **New.** Normal seed 7: at the start of n5 the HQ holds 2 with green crews beside it, no ⚠ on the HQ, and the bar says "⚠ 1 of your block is under threat" about another block (`gN7/15`); the HQ falls that night (`gN7/16`). The two-step estimate ignores the attacker's cash (the Deacon had just cashed a $10 contract and hires before attacking). The notice also competes with the nightly threat line for the same bar. The HQ's real defence (+6) is still not on the block. | open → R4-2 |
 
-### Sim evidence, round 3 (400 games per run unless noted, seeds 12345 / 5000)
-**What the seat-1 edge is.** The river runs west–east, so seats split into pairs: north = you (NW) + seat 3 (NE), south = seat 1 (SE) + seat 2 (SW), linked by 3 bridges.
-| Run | Seat 0 / 1 / 2 / 3 |
+### Sim evidence, round 4 (payroll 16/$4)
+| Run | Result |
 |---|---|
-| `--all=greedy` (no weak seat) | 24.8/26.0/22.3/27.0 and 28.0/27.3/24.0/20.8: no seat effect |
-| `--seats=dumb,greedy,greedy,greedy` | 16.0/**32.5/31.8**/19.8 and 12.8/**36.0/31.8**/19.5: the **south pair** gains, seat 3 (your land neighbour) loses with you |
-| `--p0=dumb` (default lineup) | 12.8/**42.8**/25.5/19.0 and 15.3/**38.0**/24.8/22.0 |
-So the fight between you and your neighbour feeds the pair across the river, and inside the south pair aggressive out-paints greedy.
-
-**Levers tried** (`--p0=dumb`, seat-1 aggressive %):
-| Lever | Seat 1 | Verdict |
-|---|---|---|
-| AI leader multiplier ×2, or ×3 with threshold +1 (patched copy in scratch) | 41.8/37.3, 41.3/43.0 | no effect: the leader is across the river, out of reach |
-| `map.bridges` 4 / 5 / 6 | 39.0/35.3, 31.8/33.3, 33.5/40.5 | noisy, not reliable |
-| flatter eras (`turf=4/3/2/0, income=3/2/1/0`) | 41.8/39.3 | no effect |
-| `economy.overheadFrom=14` | 32.8/31.8 | works |
-| **`economy.overheadFrom=16, overhead=4`** | **33.3/29.3** (dumb 18.3/17.8, up from 12.8/15.3) | **works; recommended** |
-With 16/$4: `--test` PASS (49.0% vs easy, 17.0% vs hard). `--rotate`: seats 20–31% and 24–26%; greedy 29/27, aggressive 21/22, cautious 21/24; "owns the city" wins fall from 35% to 7–9%, so games go the full 24 nights (avg 23.6) with a closer finish (lead over 2nd 6.9–7.2, was 8.9). Easy vs dumb is unchanged (37.5/40.8). The residual pair effect stays (all-greedy south pair 35/31); it is geography, and it's fine *if the player can see who leads* (R3-5 era card does that).
+| `sim 400 --p0=dumb` seed 12345 | dumb 18.3 / **aggressive 33.3** / greedy 26.0 / cautious 22.5 |
+| `sim 400 5000 --p0=dumb` | dumb 17.8 / **aggressive 29.3** / greedy 28.8 / cautious 24.3 |
+| `sim 300 --rotate` seed 12345 / 5000 | seats 20–31% / 24–26%; owns-the-city wins 9%; avg 23.6 nights; lead over 2nd 6.9 |
+| `sim --test` | PASS: 46.5% vs easy (>32), 17.0% vs hard (<20) |
+Matches the round 3 prediction exactly. Note: the seed is positional (`sim.js 400 5000`); `--seed=` is silently ignored.
 
 ## 4. Roadmap
 
 ### Now (next build, in priority order)
-**R3-1. The era card always shows.** Queue the `era` event in `flush()` and show the card when `runAI()` finishes, whatever `fast`/`spaceHeld` are. In a first game, add one line: who leads, by how much, and which bridge/neighbour leads to them.
-- *Done when:* `grabber --nights=9` (which presses Skip) saves an `overlay-n9` era screenshot.
+**R4-1. The HQ keep follows the threat, and it is a real floor.** No keep before a rival is within two steps of the HQ (night 1–3 the HQ sends all but 1, as in r3). Once a rival is near, keep 3, and if the HQ has ≤3 the default send from it is 0, with the send panel saying "HQ keeps 3 · + to send anyway". Drop the `Math.max(1, …)`.
+- *Done when:* newbie seed 42 Easy has ≥10 blocks at night 6 again, and the grabber's HQ never shows "1" after first contact unless the player pressed +.
 
-**R3-2. Teach the HQ when it is first at risk.**
-- Show the HQ's real defence on the block (for example "1 +6" or a shield value), so "1" no longer reads as defenceless or safe.
-- `threatened()` checks only adjacent goons. For the HQ, use the AI's two-step `hqThreat` (crews on a roll chain in). The first time the HQ is threatened, one notice: "⚠ Your HQ can fall tonight. Lose it and the attacker takes half your cash and 2★. Hire here (R)."
-- Coach ③ becomes "Keep taking blocks. Leave a few goons at home." From the HQ, the default send keeps 3 at home (the AI keeps a garrison too).
-- *Done when:* `grabber --seed=42` (Easy) still has its first HQ at night 8, or the notice is on screen the night before it falls.
+**R4-2. Warn before the HQ falls, on the HQ.** Show the HQ's real defence on the block ("2 +6" or a shield). Add the rival's hire potential (cash ÷ hire cost) to the HQ threat. When the HQ is threatened, it owns the bottom bar ("⚠ The Deacon can take your HQ tonight (41%). Hire here: R"), and the HQ gets a ⚠. The "N blocks under threat" line yields to it.
+- *Done when:* in `grabber --diff=normal --seed=7 --every`, `start-n5` shows the HQ warning.
 
-**R3-3. Payroll brakes the runaway.** `economy.overheadFrom` 20→16, `economy.overhead` 3→4. The top bar already shows "−$X payroll". Add a one-time notice the first time you pass 16 blocks. Delete `turns.rotate` and its code; it didn't help.
-- *Done when:* `--p0=dumb` seat 1 ≤ 34% on both seeds and `--test` passes (verified above: 33.3/29.3, PASS).
+**R4-3. Payroll counts paying blocks only.** In `incomeOf`, use `pay.length` (connected) instead of `owned().length` for payroll. A stranded block already pays $0; it should not also cost $4.
+- *Done when:* `g7`-style frames never show cut-off and payroll both above $10; rerun `--p0=dumb` on both seeds and confirm seat 1 ≤ 34%.
 
-**R3-4. One overlay at a time, one idea per night.**
-- Floats never land on the top bar. When a banner (HQ falls, YOUR NIGHT) plays, hide the paper flyover and the floats.
-- Gate the precinct notice behind the heat notice (show it after heat first appears), and move the docks notice off night 2 in a first game (night 3+, or when you first hire next to one).
-- *Done when:* `g42n7`-style HQ-fall frames show one overlay, and nights 1–3 each add one idea.
-
-**R3-5. A playtest camera for the mid-game** (tooling, but it blocks reviews): `--every` saves the start of every night plus every overlay. Stop pressing Skip on an era's last night.
+**R4-4. Small fixes.** HQ fall: banner only, no "+$2 +2★" float, no threat line underneath. Grammar: "⚠ 1 of your block is under threat" → "⚠ 1 of your blocks is under threat" (`ui.js:832`). Make `sim.js --seed=N` work or error.
 
 ### Next
-- Leader readout in mid-game: the turf bar already ranks blocks; add ★ and an arrow on the leader's row once era 1 ends.
-- Era 2 and 3 each announce one new idea in the paper ("The Roaring Years: the Feds now raid the hottest boss").
+- **Mid-game threat noise.** From night 6 the bar says "⚠ 3…8 of your blocks are under threat" every night (`g42/16`…`23`) and red ⚠ badges cover the frontier. A constant warning is no warning: show the count only when it rises, and badge only blocks you would lose >50%.
+- **Mid-game cut-off cascades.** On both Easy seeds the grabber ends era 2 with 10+ striped blocks after one rival cuts the middle (`g42/23`, `g7/25`). After R4-3, check whether this is still a death spiral or a readable "retake the link" decision.
+- Leader readout once era 1 ends (★ and an arrow on the leader's row).
+- Era 2 and 3 each announce one new idea in the paper.
 - Retire the coach with a closing line on night 4 ("You're on your own. `H` for rules.").
-- Eliminations in era 2 (Silk Malone out by night 10 on Normal seed 7): check whether a finished boss before era 3 is good drama or a dead quarter of the map.
+- Easy difficulty check with a human-like seat: the newbie bot trails 8 vs 20 by night 8 on Easy. Confirm with a `--p0=dumb` run against `--all=easy`-style rivals after R4-1.
 
 ### Later
 - Touch input: long-press to select, tap a target to act.
+- Eliminations in era 2: good drama or a dead quarter of the map?
 
 ## 5. Review rounds
-### Round 1 (2026-12-07)
+### Round 1
 18 rules on the start card, 40+ night-1 readouts, heat 5 after a peaceful night, cut-off poverty trap, End Night clipped at 1280 px, left click moving goons. Result: N1–N5.
 
-### Round 2 (2026-12-07)
-Input, start card, HUD and the 1280 px header fixed. Notices never appeared (coach priority + cleared at night start), the coach regressed after the first capture, Normal crushed first-timers, the board was the biggest load, heat untested. Result: R2-1–R2-5.
+### Round 2
+Input, start card, HUD and header fixed. Notices never appeared, the coach regressed, Normal crushed first-timers, the board was the biggest load. Result: R2-1–R2-5.
 
-### Round 3 (2026-12-07)
-- **Played:** `newbie --fresh` at 1366×768 and 1280×720 (6 nights, Easy), `grabber --fresh` Easy seed 42 (7 and 10 nights), `grabber --diff=normal --seed=7` (6 nights at 1280×720, 9 and 10 nights at 1366×768). No console errors in any run.
-- **Round 2 items:** R2-1 notices: done. R2-2 Easy first game: done. R2-3 one idea per night: mostly (night 2 still carries docks + hiring + paper). R2-4 calm board: done (about 14 labelled blocks on night 1). R2-5 rotation: dropped, replaced by R3-3. Small fixes: done except the float over the cash readout.
-- **Saw:** nights 1–3 now ease a newcomer in. Heat UI is clear in play. The first-game problem has moved to nights 5–8: the HQ is stripped by default and falls without warning, the era card can vanish, and on Easy seed 42 the Deacon reaches 28 blocks and 12★ by night 10 while you drop to 4 blocks.
-- **Verdict:** the first-game opening is in good shape. Focus shifts to mid-game clarity: HQ under threat, the era beat, and who is winning.
+### Round 3
+Nights 1–3 eased a newcomer in; heat clear in play. Problems moved to nights 5–8: HQ stripped and falling unwarned, era card hidden by Skip, aggressive seat runaway. Result: R3-1–R3-5.
+
+### Round 4 (2026-12-07)
+- **Played:** `newbie --fresh` 1280×720, 8 nights (Easy, seed 42); `grabber --fresh --every` 1366×768, 12 nights, Easy seeds 42 and 7; `grabber --every --diff=normal --seed=7`, 10 nights. 0 console errors in all four runs.
+- **Round 3 items:** R3-1 era card: **done** (both `19-overlay-n9`). R3-2 HQ: **partly**: keep-3 works on the first send but is a floor of 1 on repeat sends; Easy seed 42 HQ now survives to night 12 (r3: fell n7); notice never seen in any frame; on Normal seed 7 the HQ fell unwarned on n5; defence still not on the block. R3-3 payroll: **done**, numbers hold. R3-4: **mostly done** (precinct gated, nights 1–3 one idea each, floats off the cash readout; HQ-fall stacking remains). R3-5 `--every`: **done**.
+- **Saw:** a clean, paced first three nights; the era card is a real beat ("You 7 · Mama Rosa 6" in `g42/19`). New costs: the HQ keep halves the newcomer's opening, payroll stacks on cut-off blocks, and the threat line has become nightly noise.
+- **Verdict:** ready for a small external playtest (3–5 players, Easy, first game) once R4-1 and R4-2 land; both are small.
+
+### Round 5 (build only, no critic review yet)
+- **R4-1, done.** The HQ keeps 3 goons home only while a rival is within two steps, and then the floor holds: the default send can be 0, with an "HQ GUARD" tooltip, and scrolling up overrides it. Newbie, 1280×720: 13 blocks at night 6 (target ≥ 10).
+- **R4-2, done.** Every HQ shows its defence bonus (+6) on the block. The HQ threat adds half of what the rival can hire. When the HQ is threatened, the HQ warning replaces the "N blocks under threat" line after the rivals' turns. Normal, seed 7: the HQ held 6 goons at night 5 and survived to night 7 (it fell on night 5 in round 4).
+- **R4-3, tried and rejected.** Charging payroll only on paying blocks let seat 1 snowball again: 41.3% on seed 12345 against `--p0=dumb`, with `overheadFrom` 14 or 12 not doing better than the current rule (33.3% / 29.3%). Payroll still counts every owned block. The "cut-off blocks cost payroll" sting remains open. Maybe make it visible instead.
+- **R4-4, done.** An HQ fall shows only its banner. Fixed the grammar of the "1 of your blocks is under threat" line. `sim.js --seed=N` now works.
