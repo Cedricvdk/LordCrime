@@ -448,10 +448,10 @@
     const cut = Engine.owned(S, HUMAN).filter(t => !Engine.connectedSet(S, HUMAN).has(t.id)).reduce((a, t) => a + Engine.tileIncome(S, t), 0);
     if (inc.payroll > 0) introduce('payroll', `Payroll: every block past ${S.cfg.economy.overheadFrom} costs $${S.cfg.economy.overhead} a night.`);
     if (cut > 0) introduce('cut', `Striped blocks are cut off from your 🎩 HQ and pay nothing: −$${cut} a night. Take back the link.`);
-    $('cash').innerHTML = `$<b>${p.cash}</b> <span class="sub">(+${tilde}${inc.net} next night)</span>` +
-      (cut > 0 ? ` <span class="sub" style="color:var(--fail)">−$${cut} cut off</span>` : '') +
-      (inc.payroll ? ` <span class="sub" style="color:var(--fail)" title="Payroll: every block past ${S.cfg.economy.overheadFrom} costs $${S.cfg.economy.overhead || 1} a night">−$${inc.payroll} payroll</span>` : '');
-    $('cash').title = `Cash. Next night your HQ-connected blocks pay about $${inc.net}` + (tilde ? ` (casinos roll ${diceText(S.cfg.tiles.casino).roll} each)` : '') + (evById(S.nextEvent).incomeMult ? `, ${evById(S.nextEvent).label} included` : '');
+    const lost = [inc.payroll ? `$${inc.payroll} payroll` : '', cut > 0 ? `$${cut} cut off` : ''].filter(Boolean);
+    $('cash').innerHTML = `$<b>${p.cash}</b> <span class="sub">${tilde ? '≈' : ''}+$${inc.net} next night</span>` +
+      (lost.length ? ` <span class="lost">(after ${lost.join(', ')})</span>` : '');
+    $('cash').title = `Cash. Next night you get $${inc.net}: what your HQ-connected blocks earn` + (inc.payroll ? `, minus $${inc.payroll} payroll ($${S.cfg.economy.overhead} for every block past ${S.cfg.economy.overheadFrom})` : '') + (cut > 0 ? `. Cut-off blocks would add $${cut} if you reconnect them` : '') + (tilde ? ` (casinos roll ${diceText(S.cfg.tiles.casino).roll} each)` : '') + (evById(S.nextEvent).incomeMult ? `, ${evById(S.nextEvent).label} included` : '');
     const rc = Engine.raidChance(S, p.heat), f = Engine.heatForecast(S, HUMAN);
     let segs = '';
     for (let i = 1; i <= h.max; i++) segs += `<i class="${i <= p.heat ? 'on' : ''}${i <= p.heat && rc >= 0.3 ? ' hot' : ''}"></i>`;
@@ -766,7 +766,11 @@
   }
   function doRecruit(n) { if (sel >= 0) act(() => Engine.recruit(S, HUMAN, sel, n)); }
   function doBribe() { act(() => Engine.bribe(S, HUMAN)); }
-  function doBuild(kind) { if (sel >= 0) act(() => Engine.build(S, HUMAN, sel, kind)); }
+  function doBuild(kind) {
+    if (sel < 0) return;
+    if (S.night < 2) { flashHint('Businesses open from night 2. Tonight: take blocks.'); return; }
+    act(() => Engine.build(S, HUMAN, sel, kind));
+  }
   function doMove(to) {
     const from = sel, t = S.tiles[from];
     if (sendCount(t) < 1) { flashHint(`Your 🎩 HQ keeps ${HQ_KEEP} goons home while a rival is near. Scroll up to send anyway.`); return; }
@@ -1014,7 +1018,7 @@
       ${pointsTable(null, extra)}
       <div class="stats"><span>Blocks taken / peak turf</span><span>${st.taken} / ${st.peakTiles}</span>
       <span>Fights / upsets</span><span>${st.rolls || 0} / ${st.upsets || 0}</span><span>Goons hired</span><span>${st.recruited}</span>
-      <span>Businesses / loot grabs</span><span>${st.builds || 0} / ${st.loots || 0}</span>
+      <span>Businesses built / rival rackets looted</span><span>${st.builds || 0} / ${st.loots || 0}</span>
       <span>Bribes / raids</span><span>${st.bribes} / ${st.raids}</span><span>Difficulty · seed</span><span>${S.difficulty || 'normal'} · ${S.seed}</span></div>
       <div class="row"><button class="btn big" id="ovGo">Play again ▸</button><button class="btn" id="ovSame">Same city</button><button class="btn" id="ovLook">Look at the map</button></div>`,
       () => newGame(), 'over'), delay);
