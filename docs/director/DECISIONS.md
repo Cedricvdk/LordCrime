@@ -2,11 +2,19 @@
 
 The lasting calls from the game-director, newest first. Each one links to the review it came from.
 
+## 2026-12-11 10:05 · [review](reviews/2026-12-11-1005.md)
+- **Overhaul step 2: the tip-off.** Once a night, the player can pay cash (start at $6) to turn a rival's intent off their own block and onto another boss's block. The paper becomes something you play, not just read. AI bosses don't tip yet.
+- **Keep the intents** (overhaul step 1). Their tune-up continues: on nights 1–3, rivals prefer open blocks that border the player, and each personality's signature reasons reach at least 50% of its intents.
+- **Every block has a unique, seeded name.** The paper never prints two blocks with the same name.
+- **The paper is about the player first:** rows aimed at you go first, far-off grabs share one "Elsewhere" line, and each row is a headline only.
+- **Every successful defence gets a payoff:** CALLED IT when the rival fails, SCARED OFF when it backs off.
+- **The coach never names a block the player can't reach.**
+
 ## 2026-12-11 09:07 · [review](reviews/2026-12-11-0907.md)
-- **Overhaul in flight: "the paper prints the rivals' next move".**
+- **Overhaul in flight: "the paper prints the rivals' next move".** (Step 1 shipped. Step 2 is now the tip-off, see 10:05.)
   - Every rival commits, a night ahead and in public, to one target block. It's shown in the paper and as an arrow on the map, and the rival carries it out.
   - Each personality picks its targets differently (the tell): Rosa hunts HQs and the leader, Silk hunts income, the Deacon hunts contracts.
-  - Step 1 (this cycle): engine and AI, the paper and coach, and map arrows. Step 2 (next cycle): tune it from play.
+  - Step 1: engine and AI, the paper and coach, and map arrows (shipped).
 - **Closed: the session-length overhaul.** 12 nights, contact by night 2 and a 7–9 minute match are all measured. Faster rival turns are now a tweak: at most about 3 s a rival, except for fights on your blocks.
 - **The event deck stays as the paper's second story.** Intents are the lead.
 - **Phone portrait shows the city rotated 90°**, filling the height. It's the same city and seed.
