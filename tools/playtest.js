@@ -195,6 +195,7 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html') + '?seed='
     if (arg('every', false)) await shot('start-n' + night, 'start of night ' + night);
     const acts = [];
     const st0 = await snapshot();
+    const hint = await page.evaluate(() => { const h = document.getElementById('hint'); return h ? h.innerText.trim() : ''; }); // the coach / hint line at the start of the night, for key-name greps
     // what the paper offers tonight, straight from the engine (all its fields, plus the block's display name)
     const tipOffer = await page.evaluate(() => { const S = TurfUI.state; if (typeof Engine.tipOffOptions !== 'function') return null;
       return [].concat(Engine.tipOffOptions(S, 0) || []).map(o => ({ ...o, rival: o.rival, rivalName: (S.players[o.rival] || {}).name, block: o.tile != null && S.tiles[o.tile] ? (S.tiles[o.tile].name || '#' + o.tile) : undefined })); }) || [];
@@ -206,9 +207,9 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html') + '?seed='
       const want = tipOffer.find(o => o.ok);
       if (want) {
         const tipsDone = () => page.evaluate(() => TurfUI.state.stats[0].tipOffs || 0), t0 = await tipsDone();
-        const sel = `#news .tipBtn[data-rival="${want.rival}"]:not([disabled])`;
+        const sel = `#news .tipBtn[data-rival="${want.rival}"]:not([disabled]):visible`; // :visible skips the hidden ticker copy (WO-20261211-1204-4)
         let why = null, opened = false;
-        if (!(await page.isVisible(sel)) && await page.isVisible('#news .ticker')) { await press('#news .ticker'); opened = true; await page.waitForTimeout(250); }
+        if (!(await page.isVisible(sel)) && await page.isVisible('#news .ticker:visible')) { await press('#news .ticker'); opened = true; await page.waitForTimeout(250); }
         if (!(await page.isVisible(sel))) why = (await page.$('#news .tipBtn')) ? 'tip button not visible' : 'no tip button in the paper';
         else {
           if (TOUCH) { if (!(await tapSel(sel))) why = 'tap on tip button missed'; } else await page.click(sel);
@@ -299,7 +300,7 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html') + '?seed='
     const st = await snapshot();
     if (st.cash >= 6) { const id = await page.evaluate(() => TurfUI.sel); if (id >= 0) { await hire(false); acts.push('hire'); } }
     if (night <= 3 || night === NIGHTS) await shot('end-of-night' + night, 'before pressing End Night');
-    log.nights.push({ ...(await snapshot()), tipOffer, actions: acts });
+    log.nights.push({ ...(await snapshot()), hint, tipOffer, actions: acts });
     await deselect();
     await endNight();
     await page.waitForTimeout(300);
