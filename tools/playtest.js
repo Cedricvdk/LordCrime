@@ -23,6 +23,11 @@
 //  (with a check for elements past the viewport edge). log.json also has rivalMs (how long each
 //  night's rival phase took, skipped or not) and intents (who, block, outcome) per night.
 //
+//  --nights=12 plays a full match: when the game ends the bot stops on the end card and saves NN-endcard.png
+//  (log.endCard: title, result line, whether it is on screen). Each night in log.json carries tipOffer: the
+//  rows of Engine.tipOffOptions(S, 0) as given, plus rivalName and block (display name). The reader tips through
+//  the visible Tip off button (on a phone: tap the paper ticker open first); the engine is a logged fallback
+//  (tipOffs[].via 'engine-fallback' + why).
 //  --fresh   wipe localStorage first (a true first-time player)
 //  Output: DIR/NN-name.png screenshots and DIR/log.json (per-night state,
 //  console errors, what the bot did). Default DIR: /tmp/turf-playtest.
@@ -106,6 +111,7 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html') + '?seed='
     await page.screenshot({ path: path.join(OUT, f) });
     log.shots.push({ file: f, note: note || '' });
   };
+  const endCardOpen = () => page.evaluate(() => !document.getElementById('overlay').classList.contains('hidden') && document.getElementById('card').classList.contains('over'));
   const overlayOpen = () => page.evaluate(() => !document.getElementById('overlay').classList.contains('hidden'));
   // --touch: every input is a tap on the screen; otherwise mouse clicks and keys
   const tapAt = async (x, y) => { await page.touchscreen.tap(x, y); await page.waitForTimeout(60); };
@@ -175,6 +181,7 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html') + '?seed='
   for (let night = 1; night <= NIGHTS; night++) {
     // wait for our turn (AI nights run between), clearing era / game-over cards
     for (let i = 0; i < 400; i++) {
+      if (await endCardOpen()) break;
       if (await overlayOpen()) { await shot('overlay-n' + night, 'a card popped up'); await press('#ovGo'); await page.waitForTimeout(300); }
       if (await page.evaluate(() => TurfUI.myTurn || TurfUI.state.over)) break;
       await moments();
@@ -183,27 +190,42 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html') + '?seed='
     }
     if (await page.evaluate(() => TurfUI.state.over)) break;
     for (let i = 0; i < 9; i++) { await moments(); await page.waitForTimeout(100); } // era cards open ~0.7 s after the rivals finish
-    if (await overlayOpen()) { await shot('overlay-n' + night, 'a card popped up'); await press('#ovGo'); await page.waitForTimeout(300); }
+    if (await overlayOpen() && !(await endCardOpen())) { await shot('overlay-n' + night, 'a card popped up'); await press('#ovGo'); await page.waitForTimeout(300); }
+    if (await page.evaluate(() => TurfUI.state.over)) break;
     if (arg('every', false)) await shot('start-n' + night, 'start of night ' + night);
     const acts = [];
     const st0 = await snapshot();
+    // what the paper offers tonight, straight from the engine (all its fields, plus the block's display name)
+    const tipOffer = await page.evaluate(() => { const S = TurfUI.state; if (typeof Engine.tipOffOptions !== 'function') return null;
+      return [].concat(Engine.tipOffOptions(S, 0) || []).map(o => ({ ...o, rival: o.rival, rivalName: (S.players[o.rival] || {}).name, block: o.tile != null && S.tiles[o.tile] ? (S.tiles[o.tile].name || '#' + o.tile) : undefined })); }) || [];
     let keep = [];
     if (PROF.reader) {
-      // 1. tip off the paper (WO-20261211-1005-1, systems-designer). Use the UI button once it exists, else the engine call.
-      const btn = await page.evaluate(() => { const b = [...document.querySelectorAll('button')].find(b => /tip.?off/i.test(b.textContent) && b.offsetParent && !b.disabled); if (b && !b.id) b.id = 'ptTipBtn'; return b ? b.id : null; });
-      if (btn) { await press('#' + btn); await page.waitForTimeout(300); log.tipOffs.push({ night, via: 'button' }); acts.push('tip-off (button)'); }
-      else {
-        const r = await page.evaluate(() => {
-          const S = TurfUI.state;
-          if (typeof Engine.tipOffOptions !== 'function' || typeof Engine.tipOff !== 'function') return { missing: true };
-          const opts = [].concat(Engine.tipOffOptions(S, 0) || []); // [{rival, tile, ok, reason, cost, to}]
-          if (!opts.length) return { none: true };
-          const o = opts.find(o => o.ok); if (!o) return { ok: false, rival: (S.players[opts[0].rival] || {}).name, tile: opts[0].tile, res: opts[0].reason };
-          const res = Engine.tipOff(S, 0, o.rival); TurfUI.render();
-          return { ok: !!(res && res.ok), rival: S.players[o.rival].name, tile: o.tile, to: res && res.tile, res: res && res.reason };
-        });
-        if (r.missing) log.tipOffMissing = true;
-        else if (!r.none) { log.tipOffs.push({ night, via: 'engine', ...r }); acts.push(`tip-off ${r.rival} off ${r.tile}${r.ok ? ' onto ' + r.to : ': ' + r.res}`); if (r.ok && !log.shots.some(x => x.file.includes('tipoff'))) await shot('tipoff', 'after tipping off the paper'); }
+      // 1. tip off the paper through the visible Tip off button (WO-20261211-1101-5). On a phone the paper sits behind
+      //    the one-line #news ticker: tap it open, tap the button, tap the masthead to fold it again.
+      //    The engine call is only a fallback, logged as via:'engine-fallback' with the reason the button failed.
+      const want = tipOffer.find(o => o.ok);
+      if (want) {
+        const tipsDone = () => page.evaluate(() => TurfUI.state.stats[0].tipOffs || 0), t0 = await tipsDone();
+        const sel = `#news .tipBtn[data-rival="${want.rival}"]:not([disabled])`;
+        let why = null, opened = false;
+        if (!(await page.isVisible(sel)) && await page.isVisible('#news .ticker')) { await press('#news .ticker'); opened = true; await page.waitForTimeout(250); }
+        if (!(await page.isVisible(sel))) why = (await page.$('#news .tipBtn')) ? 'tip button not visible' : 'no tip button in the paper';
+        else {
+          if (TOUCH) { if (!(await tapSel(sel))) why = 'tap on tip button missed'; } else await page.click(sel);
+          await page.waitForTimeout(300);
+          if (!why && await tipsDone() <= t0) why = 'button pressed but no tip-off registered';
+        }
+        if (!why) {
+          const r = await page.evaluate(rv => { const S = TurfUI.state, it = S.intents[rv]; return { rival: S.players[rv].name, tile: it && it.from, to: it && it.tile }; }, want.rival);
+          log.tipOffs.push({ night, via: opened ? 'ticker+button' : 'button', ok: true, ...r });
+          acts.push(`tip-off (${opened ? 'ticker+' : ''}button) ${r.rival} ${r.tile} -> ${r.to}`);
+          if (!log.shots.some(x => x.file.includes('tipoff'))) await shot('tipoff', 'after tipping off the paper (button)');
+        } else {
+          const r = await page.evaluate(rv => { const S = TurfUI.state, res = Engine.tipOff(S, 0, rv); TurfUI.render(); return { ok: !!(res && res.ok), rival: S.players[rv].name, tile: res && res.from, to: res && res.tile, res: res && res.reason }; }, want.rival);
+          log.tipOffs.push({ night, via: 'engine-fallback', why, ...r });
+          acts.push(`tip-off ENGINE-FALLBACK (${why})`);
+        }
+        if (await page.evaluate(() => document.getElementById('news').classList.contains('open')) && await page.isVisible('#news .mast')) { await press('#news .mast'); await page.waitForTimeout(150); }
       }
       // 2. stack goons on every block of ours the paper names: walk fresh goons in from next door (one tap on a phone), then hire there
       keep = await named();
@@ -277,15 +299,25 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html') + '?seed='
     const st = await snapshot();
     if (st.cash >= 6) { const id = await page.evaluate(() => TurfUI.sel); if (id >= 0) { await hire(false); acts.push('hire'); } }
     if (night <= 3 || night === NIGHTS) await shot('end-of-night' + night, 'before pressing End Night');
-    log.nights.push({ ...(await snapshot()), actions: acts });
+    log.nights.push({ ...(await snapshot()), tipOffer, actions: acts });
     await deselect();
     await endNight();
     await page.waitForTimeout(300);
     if (night === 1) await shot('rivals-moving', 'rivals take their turns');
   }
-  for (let i = 0; i < 40 && await page.evaluate(() => TurfUI.aiBusy); i++) { await moments(); await page.waitForTimeout(100); } // let the last rival phase finish
+  for (let i = 0; i < 600 && await page.evaluate(() => TurfUI.aiBusy); i++) { await moments(); if (!NOSKIP && await page.isVisible('#skipBtn')) await press('#skipBtn').catch(() => {}); await page.waitForTimeout(100); } // let the last rival phase finish
   await moments();
-  await shot('final', 'where the game stands at the end of the run');
+  // game over: wait for the end card (it opens 0.9-2.2 s after the last move) and keep it as NN-endcard.png
+  if (await page.evaluate(() => TurfUI.state.over)) {
+    for (let i = 0; i < 60 && !(await endCardOpen()); i++) { await moments(); await page.waitForTimeout(100); }
+    if (await endCardOpen()) {
+      await page.waitForTimeout(400); // let the card's entrance animation settle
+      log.endCard = await page.evaluate(() => { const c = document.getElementById('card'), r = c.querySelector('.result span'), h = c.querySelector('h2');
+        return { title: h ? h.innerText.trim() : '', result: r ? r.innerText.trim() : '', resultVisible: !!(r && r.getBoundingClientRect().height && r.getBoundingClientRect().bottom <= innerHeight && r.getBoundingClientRect().top >= 0) }; });
+      await shot('endcard', 'the end card: ' + log.endCard.result);
+      log.endCard.file = log.shots[log.shots.length - 1].file; log.endCard.offscreen = await offscreen();
+    } else log.endCard = { missing: true };
+  } else await shot('final', 'where the game stands at the end of the run');
   const pt = await page.evaluate(() => { const W = window.__pt; W.flush(); return { rival: W.rival, intents: W.intents }; });
   log.rivalMs = pt.rival; log.intents = pt.intents;
   fs.writeFileSync(path.join(OUT, 'log.json'), JSON.stringify(log, null, 2));
@@ -294,6 +326,9 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html') + '?seed='
   if (log.rivalMs.length) console.log(`rivalMs by night: ${log.rivalMs.map(r => r.ms).join(' ')}${NOSKIP ? '' : ' (skipped)'}, max ${Math.max(...log.rivalMs.map(r => r.ms))}`);
   const st = {}; log.intents.forEach(i => { const k = (i.owner === 0 ? 'on you ' : '') + i.status; st[k] = (st[k] || 0) + 1; });
   console.log(`intents: ${log.intents.length} (${Object.entries(st).map(([k, v]) => v + ' ' + k).join(', ')}), moments: ${(log.moments || []).map(m => m.text.slice(0, 40) + (m.offscreen ? ` [${m.offscreen} OFFSCREEN]` : '')).join(' | ') || 'none'}${log.tipOffMissing ? ', tip-off: not in the engine yet' : ''}${log.ownMoveFailed ? `, ${log.ownMoveFailed} own-block moves FAILED` : ''}`);
+  const fb = log.tipOffs.filter(t => t.via === 'engine-fallback').length;
+  console.log(`tip-offs: ${log.tipOffs.length} (${log.tipOffs.map(t => t.via).join(', ') || 'none'})${fb ? `, ${fb} ENGINE-FALLBACK` : ''}; offers by night: ${log.nights.map(x => x.tipOffer.filter(o => o.ok).length + '/' + x.tipOffer.length).join(' ')}`);
+  if (log.endCard) console.log(log.endCard.missing ? 'end card: game over but NO end card showed' : `end card: ${log.endCard.file} "${log.endCard.title}" | ${log.endCard.result}${log.endCard.resultVisible ? '' : ' (result line NOT fully on screen)'}`);
   if (log.errors.length) console.log('errors:', log.errors.slice(0, 5));
   await browser.close();
 })().catch(e => { console.error(e); process.exit(1); });
