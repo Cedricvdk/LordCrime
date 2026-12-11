@@ -2,13 +2,21 @@
 
 The lasting calls from the game-director, newest first. Each one links to the review it came from.
 
+## 2026-12-11 11:01 · [review](reviews/2026-12-11-1101.md)
+- **Keep the tip-off.** It's worth about +6 points of win rate to a simple player.
+- **The tip-off reaches night 2** (amends 10:05). It also turns away a rival racing you for an open block next to you. With no other boss in reach, the tipped rival chases an open block that doesn't border you ("a rumour"). The target is a first legal tip on median night ≤ 3 (it was night 6).
+- **One newsprint overlay at a time.** A stamp never covers the arrow it's about.
+- **The tip-off is taught on the first night it's legal.**
+- **The overhaul closes once the 11:01 orders land.** No new overhaul this run. The last cycle is polish and verification.
+
 ## 2026-12-11 10:05 · [review](reviews/2026-12-11-1005.md)
-- **Overhaul step 2: the tip-off.** Once a night, the player can pay cash (start at $6) to turn a rival's intent off their own block and onto another boss's block. The paper becomes something you play, not just read. AI bosses don't tip yet.
+- **Overhaul step 2: the tip-off.** Once a night, the player can pay cash (start at $6) to turn a rival's intent off their own block and onto another boss's block (11:01 widened it to races and a "rumour" fallback). The paper becomes something you play, not just read. AI bosses don't tip yet.
 - **Keep the intents** (overhaul step 1). Their tune-up continues: on nights 1–3, rivals prefer open blocks that border the player, and each personality's signature reasons reach at least 50% of its intents.
 - **Every block has a unique, seeded name.** The paper never prints two blocks with the same name.
 - **The paper is about the player first:** rows aimed at you go first, far-off grabs share one "Elsewhere" line, and each row is a headline only.
 - **Every successful defence gets a payoff:** CALLED IT when the rival fails, SCARED OFF when it backs off.
 - **The coach never names a block the player can't reach.**
+- **Deferred:** a map art overhaul, and AI bosses tipping each other.
 
 ## 2026-12-11 09:07 · [review](reviews/2026-12-11-0907.md)
 - **Overhaul in flight: "the paper prints the rivals' next move".** (Step 1 shipped. Step 2 is now the tip-off, see 10:05.)
