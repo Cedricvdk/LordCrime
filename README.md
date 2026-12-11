@@ -1,6 +1,8 @@
 # TURF (v4)
 
-A 30-minute mob-boss strategy game. You play against three AI bosses in a generated city of winding streets. Take it block by block and outscore your rivals over three eras.
+A 10-minute mob-boss strategy game for the browser. You play three AI bosses on a generated city of winding streets: 12 nights in three eras, most points wins.
+
+Every day brings a new **Daily City**: everyone gets the same map that day. **New city** gives you a random one, a `?seed=N` link opens a shared city, and the end screen has **Copy result** to share your finish. It plays on a phone too: tap your block, tap a glowing block for the odds, tap again to attack.
 
 - **Play online:** https://cedricvdk.github.io/LordCrime/
 - **Play locally:** open `index.html` in a browser. No build step and no installs. The older v3 (10×10 grid, about 15 minutes) is still playable at `archive/v3/index.html`.
@@ -16,12 +18,14 @@ A 30-minute mob-boss strategy game. You play against three AI bosses in a genera
   - [docs/research.md](docs/research.md): crime games market research.
   - [docs/research-r2.md](docs/research-r2.md): games that got similar feedback.
   - [docs/feedback-r4.md](docs/feedback-r4.md): the critic's report.
+  - [docs/director/](docs/director/): the director's reviews and work orders (current direction).
 
 ## Controls
 | Key | Action |
 |---|---|
 | Left-click your block | Select it |
 | Right-click a glowing neighbour | Send goons (win % shown) |
+| Tap your block, then tap a glowing one twice | Same, on a phone |
 | Wheel or `+` / `−` | Change how many goons to send |
 | `R` / `Shift+R` | Hire 1 / 5 goons |
 | `K` | Build a racket |

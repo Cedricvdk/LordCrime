@@ -1,5 +1,7 @@
 # TURF: direction
 
+> **Superseded.** Direction now lives in [docs/director/](director/) (reviews and work orders). This file is kept for history and is no longer updated. Its numbers (30 minutes, 24 nights, the Feds, heat) are out of date.
+
 Owned by the design critic. This is the living document: rewrite sections, don't append forever.
 Last review: round 6 research and systems audit (2026-12-07), against commit 55cdc18. Round 4 playtest review against 46fc4e8. **This is the handover document for the next session.**
 

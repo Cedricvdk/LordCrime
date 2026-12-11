@@ -621,8 +621,8 @@
     const p = me(), n = S.night;
     const anyMove = Engine.owned(S, HUMAN).some(t => Engine.fresh(t) > 0 && Engine.targetsFrom(S, HUMAN, t.id).length);
     if (n === 1) {
-      if (!coach.took && sel < 0) return touchUI ? `① <b>Tap</b> your 🎩 HQ to select it.` : `① <b>Left-click</b> your 🎩 HQ to select it.`;
-      if (!coach.took) return touchUI ? `② <b>Tap</b> a glowing block to see your odds, <b>tap again</b> to attack.` : `② <b>Right-click</b> a glowing block to attack it. The % is your chance to win.`;
+      if (!coach.took && sel < 0) return touchUI ? `① <b>Tap</b> your 🎩 HQ to select it.` : `① <b>Select</b> your 🎩 HQ: left-click it.`;
+      if (!coach.took) return touchUI ? `② <b>Tap</b> a glowing block for your odds. <b>Tap again</b> to hit it.` : `② <b>Hit</b> a glowing block: right-click it. The % is your chance to win.`;
       if (anyMove) return `③ Keep taking blocks while you have fresh goons.`;
       return `④ Out of fresh goons. Press <b>End Night</b> (${K('Space')}) to get paid.`;
     }
@@ -932,7 +932,7 @@
     const c = S ? S.cfg : CONFIG, E = c.eras, B = c.business, T = c.tiles;
     const ce = (c.events.find(e => e.contract) || {}).contract || { cash: 0, points: 0 };
     const howto = `<ul>
-      <li><b>Take blocks.</b> Left-click your block, then right-click a glowing neighbour. Each side adds a die, and the tooltip shows your <b style="color:var(--win)">WIN %</b>. Scroll to send more goons. Win by ${c.combat.momentumMargin}+ and the crew is <b>🔥 on a roll</b>: it can attack again.</li>
+      <li><b>Take blocks.</b> Select your block, then hit a glowing neighbour (right-click, or tap it twice). Each side adds a die, and the tooltip shows your <b style="color:var(--win)">WIN %</b>. Scroll to send more goons. Win by ${c.combat.momentumMargin}+ and the crew is <b>🔥 on a roll</b>: it can attack again.</li>
       <li><b>Score in eras.</b> ${E.count} eras of ${E.nights} nights. Each era ends with ★ for turf rank (${E.turf.join('/')}) and income rank (${E.income.join('/')}). A rival HQ is worth +${c.hqFall.points}★. Most ★ wins, or own ${Math.round(c.victory.dominance * 100)}% of the city to win on the spot.</li>
       <li><b>Spend.</b> <kbd>R</kbd> hires a goon ($${c.economy.recruitCost}). <kbd>K</kbd> builds a racket ($${B.racket.cost}): ${B.racket.incomeMult}× income, but whoever takes the block loots $${B.racket.loot}.</li>
       <li><b>Stay connected.</b> Only blocks linked to your HQ pay. Past ${c.economy.overheadFrom} blocks, each one costs $${c.economy.overhead} a night in payroll. 🌉 Bridges are the only way over the river.</li>
@@ -944,11 +944,11 @@
       return;
     }
     const best = getBest();
-    overlay(`<h1>TURF</h1><div class="tag">Night falls on the city. Three rival bosses want it. So do you.</div>
+    overlay(`<h1>TURF</h1><div class="tag">A mob war in 10 minutes. Tomorrow's paper is already out.</div>
       <ul class="intro">
         <li>Take blocks. Every block linked to your 🎩 HQ pays you each night.</li>
-        <li><b>Left-click</b> your block, then <b>right-click</b> a glowing one to attack. The % is your chance to win.</li>
-        <li>Most ★ after ${E.count} eras wins. First game? Tips walk you through the first nights.</li>
+        <li><b>Select</b> your block, then <b>hit</b> a glowing one. The % is your chance to win.</li>
+        <li>${E.count * E.nights} nights in ${E.count} eras. Most ★ wins. Tips guide your first game.</li>
       </ul>
       <div class="row diff"><span class="muted">Rivals:</span>${DIFFS.map(d => `<button class="btn${d === difficulty ? ' on' : ''}" data-diff="${d}">${d[0].toUpperCase() + d.slice(1)}</button>`).join('')}<div class="spacer"></div><button class="btn ghost" id="tutBtn" title="An illustrated guide to the rules">📖 How to play</button></div>
       <div class="row start">${URL_SEED != null ? `<button class="btn big" id="ovGo">City ${URL_SEED} ▸</button><button class="btn" id="ovToday">Today's city</button>` : `<button class="btn big" id="ovGo">Today's city ▸</button>`}<button class="btn" id="ovNew" title="A random city">New city</button></div>

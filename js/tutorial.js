@@ -113,7 +113,7 @@
           + block({ x: 350, y: 30, w: 130, h: 100, fill: GREY, icon: '🏪', goons: T.shop.locals, label: 'neutral: locals defend' }), 175),
         p: `The number on a block is its <b>goons</b> (your crew). Your <b>🎩 HQ</b> defends with +${K.hqBonus}. Press <kbd>R</kbd> to hire a goon for $${c.economy.recruitCost}. ${K.keepOne ? 'The last goon on a block always stays to <b>hold the corner</b>.' : ''}` },
       { t: 'Take a block', pic: svg(fight, 200),
-        p: `<b>Left-click your block, then right-click a glowing neighbour.</b> You roll goons sent + 🎲, they roll defenders + 🎲. The popup shows your <b style="color:#3ee07a">WIN %</b> before you commit. Scroll to send more. Win by ${K.momentumMargin}+ and your crew is <b>🔥 on a roll</b>: it can attack again.` },
+        p: `<b>Select your block, then hit a glowing neighbour.</b> You roll goons sent + 🎲, they roll defenders + 🎲. The popup shows your <b style="color:#3ee07a">WIN %</b> before you commit. Scroll to send more. Win by ${K.momentumMargin}+ and your crew is <b>🔥 on a roll</b>: it can attack again.` },
       { t: 'Make money', pic: svg(money, 175),
         p: `Each night, every block <b>connected to your HQ</b> pays you. A block a rival cuts off (striped) pays nothing, so <b>cut your rivals off</b> too. Big turf costs payroll: past ${c.economy.overheadFrom} blocks, each one costs $${c.economy.overhead} a night. Spend cash on goons and businesses.` },
       { t: 'Rackets',
