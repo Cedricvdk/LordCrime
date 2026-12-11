@@ -431,3 +431,30 @@ body.hide-build #bizRow { display: none; }
   .card .row.diff { gap: 4px; }
   .card .row.diff .btn { font-size: 13.5px; padding-left: 7px; padding-right: 7px; }
 }
+
+/* WO-20261211-0907-3: rival intents on the map (js/ui.js renderIntents) */
+#city .intents, #city .ipins { pointer-events: none; }
+.iarrow { transition: opacity .25s; }
+.iarrow .case { fill: none; stroke: rgba(5,7,11,.8); stroke-width: .16; stroke-linecap: round; stroke-linejoin: round; }
+.iarrow .line { fill: none; stroke: var(--pc); stroke-width: .09; stroke-linecap: round; stroke-dasharray: .26 .08; animation: imarch 1.6s linear infinite; }
+@keyframes imarch { to { stroke-dashoffset: -.68; } }
+.iarrow .head { fill: var(--pc); stroke: rgba(5,7,11,.8); stroke-width: .07; stroke-linejoin: round; paint-order: stroke; }
+.iarrow.you .case { stroke-width: .25; }
+.iarrow.you { animation: intentYou 2.2s ease-in-out infinite; }
+@keyframes intentYou { 0%, 100% { opacity: .7; } 50% { opacity: 1; } }
+.iarrow.you .line { stroke-width: .14; stroke-dasharray: none; animation: intentYouW 2.2s ease-in-out infinite; }
+@keyframes intentYouW { 50% { stroke-width: .18; } }
+.intents.quiet .iarrow { opacity: .3; animation: none; } /* you are aiming: your odds glows come first */
+.iarrow.off, .ipin.off { display: none; }
+.ipin .pp { fill: #ece4cb; stroke: var(--pc); stroke-width: .05; }
+.ipin.you .pp { stroke-width: .075; }
+.ipin .pt { fill: none; stroke: #5a5240; stroke-width: .025; }
+.ipin .pm { fill: none; stroke: #17140d; stroke-width: .05; }
+.ipin .pk { fill: var(--pc); stroke: #05070b; stroke-width: .025; }
+.intents.quiet + .labels + .ipins .ipin { opacity: .5; }
+@media (prefers-reduced-motion: reduce) { .iarrow .line, .iarrow.you, .iarrow.you .line { animation: none; } .iarrow.you { opacity: 1; } }
+
+/* neutral blocks step back so owned turf and the arrows read first; full strength when lit as a target or hovered */
+.lbl:not(.owned):not(.lit):not(.ipulse) .top, .lbl:not(.owned):not(.lit):not(.ipulse) .biz { opacity: .45; }
+.lbl:not(.owned):not(.lit):not(.ipulse) .count { opacity: .45; }
+.lbl:not(.owned).lit .count { opacity: 1; fill: #dfe5f0; }

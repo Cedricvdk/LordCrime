@@ -77,6 +77,13 @@
       [98, 146.8, 116.5, k > 0.9 ? 196 : 0].forEach((f, i) => f && voice({ f, type: 'sawtooth', filter: 700, ft: 'lowpass', fto: 380, dur: 1.2, vol: 0.2, attack: 0.05, delay: i * 0.02, k }));
       SFX.thud(k);
     },
+    stamp: k => { // rubber stamp on newsprint: a hard thump, a paper slap, a little bell
+      voice({ f: 95, to: 38, dur: 0.16, vol: 0.95, k });
+      voice({ noise: 1, filter: 900, ft: 'lowpass', dur: 0.07, vol: 0.8, k });
+      voice({ noise: 1, filter: 3200, q: 0.7, dur: 0.05, vol: 0.35, delay: 0.015, k });
+      voice({ f: 1568, type: 'triangle', dur: 0.4, vol: 0.16, delay: 0.14, k });
+      voice({ f: 2349, type: 'triangle', dur: 0.3, vol: 0.08, delay: 0.14, k });
+    },
     win:  k => [262, 330, 392, 523].forEach((f, i) => voice({ f, type: 'triangle', dur: 0.35, vol: 0.3, delay: i * 0.11, k })),
     lose: k => voice({ f: 196, to: 82, type: 'sawtooth', filter: 600, ft: 'lowpass', dur: 0.9, vol: 0.25, k }),
   };
@@ -277,6 +284,26 @@
     if (!quiet && !ui.fast) sfx('stinger', 0.35);
   }
 
+  // ---- "CALLED IT": a rival's announced strike on you failed (WO-20261211-0907-3)
+  function calledIt(ui, ev) {
+    const s = ui.state, el = ui.tileEl(ev.tile); if (!el) return;
+    const c = center(el), p = s.players[ev.pid], t = s.tiles[ev.tile];
+    const x = Math.max(110, Math.min(innerWidth - 110, c.x)), y = Math.max(60, Math.min(innerHeight - 60, c.y - c.w * 0.3));
+    const box = layer('fx-stamp', { left: x + 'px', top: y + 'px' });
+    box.style.setProperty('--pc', p.color);
+    box.innerHTML = `<div class="kick">THE NIGHT EDITION</div><b>CALLED IT</b><div class="by"><i></i>${p.name} turned back${t && s.cfg.tiles[t.type] ? ` at the ${s.cfg.tiles[t.type].label}` : ''}</div>`;
+    const delay = ui.fast ? 100 : 520, ms = ui.fast ? 1700 : 2600, R = 'translate(-50%,-50%) rotate(-7deg)';
+    kill(box, anim(box, reduced() ? [{ opacity: 0, transform: R }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.85 }, { opacity: 0, transform: R }] : [
+      { opacity: 0, transform: 'translate(-50%,-50%) rotate(-16deg) scale(2.6)' },
+      { opacity: 1, transform: 'translate(-50%,-50%) rotate(-6deg) scale(.94)', offset: 0.09 },
+      { opacity: 1, transform: 'translate(-50%,-50%) rotate(-7deg) scale(1.03)', offset: 0.14 },
+      { opacity: 1, transform: R, offset: 0.2 },
+      { opacity: 1, transform: R, offset: 0.86 },
+      { opacity: 0, transform: 'translate(-50%,-62%) rotate(-7deg) scale(.96)' },
+    ], { duration: ms, delay, easing: 'ease-out' }));
+    setTimeout(() => { sfx('stamp'); if (!reduced()) pulse(el, 'fx-pop', 400); }, delay + ms * 0.08);
+  }
+
   // ------------------------------------------------------------- handlers
   const handlers = {
     turnStart(ev, ui) {
@@ -360,6 +387,9 @@
       floater(el, `📜 +$${ev.cash} +${ev.points}★`, mine ? '#ffe08a' : c, { big: mine, rise: 44, ms: 1300 });
       pulse(el, 'fx-pop', 500);
       if (mine) sfx('coin');
+    },
+    intentResult(ev, ui) {
+      if (ev.status === 'failed' && ev.defender === HUMAN && ev.pid !== HUMAN) calledIt(ui, ev);
     },
     era(ev, ui) {
       // the era card (ui.js) carries this moment; a banner on top of it was one overlay too many

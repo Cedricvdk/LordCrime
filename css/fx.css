@@ -97,3 +97,13 @@
   .fx-banner.go { animation-name: fxBannerFade; }
   @keyframes fxBannerFade { 0%, 100% { opacity: 0; } 12%, 80% { opacity: 1; } }
 }
+
+/* "CALLED IT": the paper's prediction came true, you held (WO-20261211-0907-3). A rubber stamp on a newsprint clipping. */
+.fx-stamp { position: fixed; z-index: 62; pointer-events: none; text-align: center; white-space: nowrap; opacity: 0;
+  background: #ece4cb; color: #b3121b; padding: 4px 14px 6px; border-radius: 2px; font-family: Georgia, "Times New Roman", serif;
+  box-shadow: 0 10px 30px rgba(0,0,0,.75), inset 0 0 24px rgba(120,100,60,.3); }
+.fx-stamp .kick { font-size: 10px; letter-spacing: 3px; font-weight: 700; color: #17140d; border-bottom: 3px double #17140d; padding-bottom: 2px; margin-bottom: 4px; }
+.fx-stamp b { display: block; font-family: var(--font); font-weight: 900; font-size: clamp(26px, 3vw, 40px); letter-spacing: 4px; line-height: 1;
+  padding: 3px 10px 2px; border: 4px double #b3121b; border-radius: 4px; text-shadow: 0 0 1px #b3121b; mix-blend-mode: multiply; }
+.fx-stamp .by { font-size: 12px; font-style: italic; color: #3a3326; margin-top: 4px; }
+.fx-stamp .by i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--pc); margin-right: 5px; vertical-align: 0; }

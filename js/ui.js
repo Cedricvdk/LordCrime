@@ -126,8 +126,11 @@
   // An upper-case placeholder ({BLOCK}) gets an upper-case value.
   function headlineFor(it) {
     const H = (S.cfg.intents && S.cfg.intents.headlines) || {}, t = S.tiles[it.tile];
-    let tpl = H[it.headline] || H[it.reason] || '{boss} is moving on the {block}';
-    if (Array.isArray(tpl)) tpl = tpl[0] || ''; // a list of variants: the picker (copy WO) chooses; until then the first
+    // Each boss speaks in its personality's voice (headlines[ai][slot]); the reason tables are the fallback.
+    const voice = H[S.players[it.pid].ai], slot = it.kind === 'hitHQ' ? 'hitHQ' : t.owner === HUMAN ? 'you' : it.kind;
+    let tpl = (voice && voice[slot]) || H[it.headline] || H[it.reason] || '{boss} is moving on the {block}';
+    // Pick a variant from night and block, not s.rand: same text for everyone on the Daily City, sims untouched.
+    if (Array.isArray(tpl)) tpl = tpl[(it.night + it.tile) % tpl.length] || '';
     const owner = t.owner === HUMAN ? 'you' : t.owner >= 0 ? S.players[t.owner].name : 'nobody';
     const val = { boss: S.players[it.pid].name, block: tileName(t), owner };
     return tpl.replace(/\{(boss|block|owner)\}/gi, (m, k) => { const v = val[k.toLowerCase()]; return m === m.toUpperCase() ? v.toUpperCase() : v; })
@@ -318,7 +321,9 @@
     mk('path', { d: sd, class: 'street' }, gS);
     mk('path', { d: sd, class: 'marking' }, gS);
     // outlines (status + interaction) and labels
-    const gO = mk('g', { class: 'outlines' }, mapG), gL = mk('g', { class: 'labels' }, mapG);
+    const gO = mk('g', { class: 'outlines' }, mapG);
+    intG = mk('g', { class: 'intents' }, mapG); intEls = {}; pinEls = {}; // rival intent arrows: under the labels
+    const gL = mk('g', { class: 'labels' }, mapG);
     S.tiles.forEach(t => {
       const own = new Set(t.cells), e = edgesOf(t.cells, i => own.has(i));
       ol2Els[t.id] = mk('path', { d: e, class: 'ol2' }, gO);
@@ -333,6 +338,7 @@
       [ax, ay] = warp(ax, ay);
       anchors[t.id] = { x: ax, y: ay };
       const k = t.type === 'park' ? 1 : t.cells.length >= 4 ? 1.35 : t.cells.length >= 3 ? 1.2 : 1; // bigger labels where there is room
+      anchors[t.id].k = k;
       if (t.type === 'park') { // each tree stands upright on its own cell
         const L = mk('g', { class: 'lbl park' }, gL);
         t.cells.forEach(i => { const [wx, wy] = warp(i % C + 0.5, ((i / C) | 0) + 0.5); upright(mk('text', { y: 0.18, class: 'tree' }, L), wx, wy); });
@@ -353,9 +359,73 @@
       };
       lblEls[t.id] = L;
     });
+    pinG = mk('g', { class: 'ipins' }, mapG); // newspaper pins on intent targets: over the labels
     // anchor in screen space for FX floaters
     S.tiles.forEach(t => { tileEls[t.id]._anchor = () => screenPoint(t.id); });
     fitBoard();
+  }
+  // ---- rival intents on the map (WO-20261211-0907-3): a curved arrow in the rival's colour from its
+  // nearest block to the target, and a newspaper pin on the target. Elements are made once per rival /
+  // target and only updated; arrows aimed at you are thicker and pulse slowly (css/style.css .iarrow).
+  let intG = null, pinG = null, intEls = {}, pinEls = {};
+  function intentSource(it) {
+    const nb = Engine.neighbors(S, it.tile).map(n => S.tiles[n]).filter(t => t.owner === it.pid);
+    if (nb.length) return nb.reduce((a, t) => t.goons > a.goons ? t : a).id; // the block next door it will strike from
+    const b = anchors[it.tile]; let best = -1, bd = Infinity;
+    S.tiles.forEach(t => { if (t.owner !== it.pid) return; const a = anchors[t.id], d = (a.x - b.x) ** 2 + (a.y - b.y) ** 2; if (d < bd) { bd = d; best = t.id; } });
+    return best;
+  }
+  function arrowPath(a, b, you, bend) {
+    const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L;
+    const s0 = Math.min(0.4, L * 0.25), e0 = Math.min(0.42, L * 0.3);
+    const sx = a.x + ux * s0, sy = a.y + uy * s0, ex = b.x - ux * e0, ey = b.y - uy * e0;
+    const cx = (sx + ex) / 2 - uy * L * 0.24 * bend, cy = (sy + ey) / 2 + ux * L * 0.24 * bend;
+    let tx = ex - cx, ty = ey - cy; const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
+    const h = you ? 0.3 : 0.22, w = h * 0.62, bx = ex - tx * h, by = ey - ty * h; // the shaft stops inside the head
+    const f = v => v.toFixed(3);
+    return {
+      line: `M${f(sx)} ${f(sy)}Q${f(cx)} ${f(cy)} ${f(bx + tx * h * 0.3)} ${f(by + ty * h * 0.3)}`,
+      head: `M${f(ex)} ${f(ey)}L${f(bx - ty * w)} ${f(by + tx * w)}L${f(bx + tx * h * 0.25)} ${f(by + ty * h * 0.25)}L${f(bx + ty * w)} ${f(by - tx * w)}z`,
+    };
+  }
+  function renderIntents() {
+    if (!intG) return;
+    const live = {}, pins = {};
+    openIntents().forEach(it => {
+      const src = intentSource(it); if (src < 0 || !anchors[it.tile]) return;
+      const you = S.tiles[it.tile].owner === HUMAN, p = S.players[it.pid];
+      live[it.pid] = 1;
+      let e = intEls[it.pid];
+      if (!e) {
+        const g = mk('g', { class: 'iarrow' }, intG);
+        e = intEls[it.pid] = { g, sig: '', case: mk('path', { class: 'case' }, g), line: mk('path', { class: 'line' }, g), head: mk('path', { class: 'head' }, g) };
+      }
+      const sig = `${src}>${it.tile}${you ? '!' : ''}`;
+      if (e.sig !== sig) {
+        e.sig = sig;
+        const d = arrowPath(anchors[src], anchors[it.tile], you, it.pid % 2 ? 1 : -1);
+        e.case.setAttribute('d', d.line); e.line.setAttribute('d', d.line); e.head.setAttribute('d', d.head);
+        e.g.style.setProperty('--pc', p.color);
+      }
+      setCls(e.g, 'iarrow' + (you ? ' you' : ''));
+      if (!pins[it.tile]) pins[it.tile] = { color: p.color, you };
+    });
+    Object.keys(intEls).forEach(pid => { if (!live[pid]) setCls(intEls[pid].g, 'iarrow off'); });
+    Object.keys(pins).forEach(id => {
+      let e = pinEls[id];
+      if (!e) {
+        const a = anchors[id], g = upright(mk('g', { class: 'ipin' }, pinG), a.x, a.y);
+        // a drawn newspaper clipping: rival-coloured edge, masthead bar and two lines of type
+        const P = mk('g', { transform: `translate(${(0.5 * (a.k || 1)).toFixed(2)} ${(-0.42 * (a.k || 1)).toFixed(2)}) rotate(-10)` }, g); // clear of the label's top line
+        e = pinEls[id] = { g, ring: mk('rect', { x: -0.2, y: -0.15, width: 0.4, height: 0.3, rx: 0.03, class: 'pp' }, P) };
+        mk('path', { d: 'M-.14 -.07h.28', class: 'pm' }, P); mk('path', { d: 'M-.14 .02h.12M.03 .02h.11M-.14 .08h.12M.03 .08h.07', class: 'pt' }, P);
+        mk('circle', { cx: 0, cy: -0.17, r: 0.05, class: 'pk' }, P); // the pin
+      }
+      e.g.style.setProperty('--pc', pins[id].color);
+      setCls(e.g, 'ipin' + (pins[id].you ? ' you' : ''));
+    });
+    Object.keys(pinEls).forEach(id => { if (!pins[id]) setCls(pinEls[id].g, 'ipin off'); });
+    setCls(intG, 'intents' + (sel >= 0 && myTurn() ? ' quiet' : ''));
   }
   // map coordinates (x, y) -> page pixels; follows the portrait rotation because it reads mapG's own CTM
   function mapToScreen(x, y) {
@@ -483,7 +553,8 @@
       setCls(olEls[t.id], ol); setCls(ol2Els[t.id], ol2);
       if (!q) return; // parks: static trees
       const far = calm && !owner && !calm.has(t.id) && t.id !== hover;
-      setCls(L, 'lbl' + (pulsing ? ' ipulse' : far ? ' far' : '') + (owner ? ' owned' : '') + (t.owner === HUMAN ? ' mine' : '') + (isHQ ? ' hq' : '') + (odds ? ' has-odds' : ''));
+      setCls(L, 'lbl' + (pulsing ? ' ipulse' : far ? ' far' : '') + (owner ? ' owned' : '') + (t.owner === HUMAN ? ' mine' : '') + (isHQ ? ' hq' : '') + (odds ? ' has-odds' : '')
+        + (targets.has(t.id) || t.id === hover ? ' lit' : ''));
       L.style.setProperty('--oc', oc || '#fff');
       setText(q.glyph, isHQ ? '🎩' : GLYPH[t.type] || '');
       setText(q.pips, pass ? pips(t) : '');
@@ -511,6 +582,7 @@
         + (owner && !conn[t.owner].has(t.id) ? '\nCut off from HQ: pays nothing' : '')
         + (threats.has(t.id) ? `\n⚠ A rival wins here ${pct(threats.get(t.id))} of the time` : ''));
     });
+    renderIntents();
   }
 
   function renderTop() {
@@ -708,8 +780,8 @@
       const it = myIntent() || openIntents()[0];
       if (it) {
         const t = S.tiles[it.tile], b = `<b class="ilink" data-tile="${t.id}">${t.owner === HUMAN ? 'your' : 'the'} ${tileName(t)}</b>`, boss = `<b>${S.players[it.pid].name}</b>`;
-        return t.owner === HUMAN ? `📰 The paper says ${boss} is coming for ${b} tonight. Stack goons there${touchUI ? '' : ` (${K('R')})`}, or hit first.`
-          : `📰 The paper says ${boss} is going for ${b} tonight. Take it before they do.`;
+        return t.owner === HUMAN ? `📰 ${boss} hits ${b} tonight. Stack goons there${touchUI ? '' : ` (${K('R')})`} or strike first.`
+          : `📰 ${boss} hits ${b} tonight. Take it first.`;
       }
       return !coach.hired ? `You have $${p.cash}. Select a block and press ${K('R')} to hire a goon: $${S.cfg.economy.recruitCost}.` : null;
     }
@@ -958,9 +1030,13 @@
   board.addEventListener('mouseover', e => {
     const id = tileFromEvent(e);
     if (touchUI && armed >= 0 && id !== armed) return; // a finger's emulated hover must not move the odds off the armed target
-    if (id !== hover) { hover = id; if (sel >= 0 || (S && S.novice)) { renderBoard(); } renderTip(); }
+    if (id !== hover) {
+      if (lblEls[hover]) lblEls[hover].classList.remove('lit'); // neutral labels light up under the pointer
+      hover = id; if (lblEls[id]) lblEls[id].classList.add('lit');
+      if (sel >= 0 || (S && S.novice)) { renderBoard(); } renderTip();
+    }
   });
-  board.addEventListener('mouseleave', () => { if (touchUI && armed >= 0) return; hover = -1; renderTip(); });
+  board.addEventListener('mouseleave', () => { if (touchUI && armed >= 0) return; if (lblEls[hover]) lblEls[hover].classList.remove('lit'); hover = -1; renderTip(); });
   // phone layout hooks: the paper ticker opens on tap, the log hides behind a button
   const intentTile = e => { const l = e.target.closest && e.target.closest('[data-tile]'); return l && l.dataset.tile !== '' ? +l.dataset.tile : -1; };
   $('news').addEventListener('click', e => {
