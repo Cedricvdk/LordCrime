@@ -65,6 +65,28 @@
       { id: 'gangwar',   weight: [1, 2, 3], label: 'Gang war',    text: 'Blood in the streets: +1 to every attack roll.', attackBonus: 1 },
     ],
 
+    // Rival intents (WO-20261211-0907-1): at dawn every rival publicly names ONE block next to its turf,
+    // and that night it builds up for it and attacks it before anything else. Data shape: js/engine.js header.
+    intents: {
+      enabled: true,
+      humanShareEasy: 0.4,         // Easy: chance a rival that borders you names one of YOUR blocks (others pick freely too)
+      priority: 'first',           // 'first' = right after guarding its HQ; 'afterBuild' = after a fast-payback racket
+      commitP: 0.4,                // a rival attacks its intent at these odds or better (else it drops it); odds come in 1/36 steps
+      comfortP: 0.55,              // ...and recruits up to these odds when it can afford to (0.55 -> 21/36: a real gamble, so defending pays)
+      pickP: 0.6,                  // it names a block it could take at these odds at dawn, if it has one
+      // Headline copy for the paper (WO-20261211-0907-6 fills these). Key = intent.headline.
+      // Placeholders: {boss} rival name, {block} block name, {owner} target owner ("you", a rival's name, or "nobody").
+      headlines: {
+        hq:       '{boss} is going after {owner}\'s HQ',          // placeholder
+        leader:   '{boss} wants to cut {owner} down to size at the {block}', // placeholder
+        hit:      '{boss} is coming for {owner}\'s {block}',       // placeholder
+        income:   '{boss} has eyes on the money at the {block}',    // placeholder
+        contract: '{boss} wants the marked {block}',                // placeholder
+        threat:   '{boss} wants {owner} off the {block}, too close to home', // placeholder
+        grab:     '{boss} is moving on the {block}',                // placeholder
+      },
+    },
+
     // Three eras; at the end of each, bosses score points by rank. Most points after the last era wins.
     eras: {
       nights: 4, count: 3,         // 12 nights in all (WO-20261211-0809-1: was 8 -> 24)

@@ -5,6 +5,30 @@
 //
 //  The city is a graph of districts ("tiles") from js/citygen.js:
 //  tile = {id, cells, x, y, type, owner, goons, tired, biz}
+//
+//  RIVAL INTENTS (WO-20261211-0907-1) — what the UI can read:
+//    s.intents = { [pid]: intent }  one entry per living AI boss (the human, ai:null, has none).
+//    intent = {
+//      pid,        // the rival who announced it
+//      tile,       // target tile id (s.tiles[tile]); always adjacent to the rival's turf when announced
+//      kind,       // 'take' (neutral block) | 'hit' (rival block) | 'hitHQ' (a boss's HQ)
+//      owner,      // owner of the target when announced (-1 neutral; 0 = the human seat in the game)
+//      reason,     // why the rival wants it: 'hq'|'leader'|'hit'|'income'|'contract'|'threat'|'grab'
+//      headline,   // key into CONFIG.intents.headlines (template with {boss} {block} {owner})
+//      night,      // the night it is FOR (= s.night after dawn)
+//      status,     // 'open' -> 'done' (the rival's strike took it) | 'failed' (strike repelled; ONE shot) | 'dropped' (never attacked)
+//      attempts,   // 0 or 1: the announced strike is a single attack
+//    }
+//  Timing: intents are picked at dawn, right after tomorrow's event is drawn, and before anyone moves
+//  (night 1's in newGame). The human (seat 0) moves first, so every intent shown during the human's
+//  turn is one the rival will carry out later THAT SAME night: "the next thing they do".
+//  Events: 'intent' {pid, tile, kind, owner, reason, headline} once per rival at dawn;
+//          'capture' / 'repelled' carry intent:true when the attack was on the attacker's intent;
+//          'intentResult' {pid, tile, status:'done'|'failed'|'dropped', defender, attempts} when it resolves
+//          ('done' at the capture, 'failed' at the repel, 'dropped' at the end of the rival's turn). A 'failed' result with
+//          defender === 0 is "the human held" (fx: CALLED IT stamp).
+//  The picker lives in js/ai.js (AI.pickIntent), registered here with Engine.setIntentPicker; it uses
+//  the game's seeded RNG (s.rand), so the same city + the same moves give the same intents for everyone.
 // =====================================================================
 (function (root) {
   const CityGen = (typeof module !== 'undefined' && module.exports) ? require('./citygen.js') : root.CityGen;
@@ -18,6 +42,33 @@
       t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
+  }
+
+  // ---------- intents (see the header) ----------
+  let INTENT_PICKER = null;           // (s, pid) -> {tile, reason} | null ; set by js/ai.js
+  function setIntentPicker(fn) { INTENT_PICKER = fn; }
+  function pickIntents(s) {
+    s.intents = {};
+    const C = s.cfg.intents;
+    if (!C || !C.enabled || !INTENT_PICKER) return;
+    for (const p of s.players) {
+      if (!p.alive || !p.ai) continue;
+      const pick = INTENT_PICKER(s, p.id);
+      if (!pick || pick.tile == null || pick.tile < 0) continue;
+      const t = s.tiles[pick.tile];
+      const kind = t.owner < 0 ? 'take' : isHQ(s, t) ? 'hitHQ' : 'hit';
+      const headline = pick.headline || pick.reason || kind;
+      const it = { pid: p.id, tile: t.id, kind, owner: t.owner, reason: pick.reason || kind, headline,
+        night: s.night, status: 'open', attempts: 0 };
+      s.intents[p.id] = it;
+      emit(s, 'intent', { pid: p.id, tile: t.id, kind, owner: t.owner, reason: it.reason, headline });
+    }
+  }
+  function resolveIntent(s, pid, status) {
+    const it = s.intents && s.intents[pid];
+    if (!it || it.status !== 'open') return;
+    it.status = status;
+    emit(s, 'intentResult', { pid, tile: it.tile, status, defender: s.tiles[it.tile].owner, attempts: it.attempts });
   }
 
   // ---------- game ----------
@@ -44,11 +95,12 @@
       map: { cols: city.cols, rows: city.rows, cell: Array.from(city.cell) },
       adj: city.adj,
       night: 1, current: 0, over: false, winner: -1, winReason: '',
-      era: 0, event: 'quiet', nextEvent: 'quiet', contract: -1, nextContract: -1,
+      era: 0, event: 'quiet', nextEvent: 'quiet', contract: -1, nextContract: -1, intents: {},
       events: [], stats: players.map(() => ({ hits: 0, taken: 0, recruited: 0, peakTiles: 1,
         rolls: 0, upsets: 0, loots: 0, rackets: 0, builds: 0, hqTaken: 0, contracts: 0 })),
     };
     drawNext(s);
+    pickIntents(s);
     startTurn(s);
     return s;
   }
@@ -154,6 +206,8 @@
   function endTurn(s) {
     if (s.over) return { ok: false, reason: 'game over' };
     const pid = s.current;
+    const it = s.intents[pid];
+    if (it && it.status === 'open') resolveIntent(s, pid, 'dropped');
     emit(s, 'turnEnd', { pid });
 
     // next alive player in tonight's order; past the last one, dawn breaks and a new night starts
@@ -186,7 +240,8 @@
     s.era = eraOf(s, s.night);
     s.event = s.nextEvent; s.contract = s.nextContract;
     drawNext(s);
-    emit(s, 'nightStart', { night: s.night, era: s.era, event: s.event, nextEvent: s.nextEvent, contract: s.contract });
+    pickIntents(s);
+    emit(s, 'nightStart', { night: s.night, era: s.era, event: s.event, nextEvent: s.nextEvent, contract: s.contract, intents: s.intents });
   }
 
   // Rank bosses on turf and on income; ties share the better rank.
@@ -314,6 +369,8 @@
     const A = n + ra + pv.atkBonus, Dv = pv.power + rd, margin = A - Dv;
     const roll = { a: ra, d: rd, A, D: Dv, winP: pv.winP };
     s.stats[pid].rolls++;
+    const it = s.intents[pid], intent = !!(it && it.status === 'open' && it.tile === toId);
+    if (intent) it.attempts++;
     if (margin > 0) {
       const survivors = Math.min(n, margin);
       const momentum = margin >= s.cfg.combat.momentumMargin;
@@ -324,13 +381,15 @@
       s.stats[pid].taken++;
       if (prevOwner >= 0) s.stats[pid].hits++;
       if (pv.winP < 0.5) s.stats[pid].upsets++;
-      emit(s, 'capture', { pid, from: fromId, to: toId, n, prevOwner, survivors, kind: pv.kind, roll, momentum, loot });
+      emit(s, 'capture', { pid, from: fromId, to: toId, n, prevOwner, survivors, kind: pv.kind, roll, momentum, loot, intent });
+      if (intent) { it.status = 'done'; emit(s, 'intentResult', { pid, tile: toId, status: 'done', defender: prevOwner, attempts: it.attempts }); }
       if (pv.kind === 'hitHQ') hqFalls(s, prevOwner, pid, toId);
       else if (prevOwner >= 0 && !owned(s, prevOwner).length) eliminate(s, prevOwner, pid);
     } else {
       d.goons = Math.min(d.goons, -margin);
       if (pv.winP >= 0.5 && prevOwner >= 0) s.stats[prevOwner].upsets++;
-      emit(s, 'repelled', { pid, from: fromId, to: toId, n, defender: prevOwner, defenderLeft: d.goons, roll });
+      emit(s, 'repelled', { pid, from: fromId, to: toId, n, defender: prevOwner, defenderLeft: d.goons, roll, intent });
+      if (intent) resolveIntent(s, pid, 'failed');   // the announced strike is one shot
     }
     const n2 = owned(s, pid).length;
     if (n2 > s.stats[pid].peakTiles) s.stats[pid].peakTiles = n2;
@@ -362,6 +421,7 @@
   function eliminate(s, victim, killer) {
     const v = s.players[victim];
     v.alive = false; v.eliminatedBy = killer; v.eliminatedNight = s.night; v.hq = -1;
+    if (s.intents[victim]) delete s.intents[victim];
     s.tiles.forEach(t => { if (t.owner === victim) { t.owner = -1; t.goons = Math.max(1, t.goons); t.biz = null; } });
     emit(s, 'eliminated', { pid: victim, by: killer, flipped: [], cash: 0 });
   }
@@ -395,7 +455,7 @@
     newGame, endTurn, recruit, build, canBuild, racket, move, previewMove, fightOdds, tileIncome,
     curEvent, eventById, defBonus, recruitCostAt, isHQ,
     neighbors, owned, fresh, incomeOf, connectedSet, targetsFrom, distances,
-    walkableCount, mostTurf, leader, eraStandings, eraOf, maxNights, passable, rng,
+    walkableCount, mostTurf, leader, eraStandings, eraOf, maxNights, passable, rng, setIntentPicker,
     drainEvents: s => s.events.splice(0, s.events.length),
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Engine;

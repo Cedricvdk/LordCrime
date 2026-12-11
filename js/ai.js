@@ -17,10 +17,12 @@
   const PERSONALITIES = {
     aggressive: { minP: 0.58, comfort: 0.80, turf: 5.5, income: 0.8, hq: 1.2, hit: 3, contract: 0.8,
       build: { racket: 0.5, safehouse: 0.4, front: 0.7 }, garrison: 0.8, risk: 0.3, leader: 1.5 },
-    greedy:     { minP: 0.54, comfort: 0.80, turf: 5, income: 1.6, hq: 0.8, hit: 2, contract: 1.0,
+    // WO-20261211-0907-1 retune (with intents on): greedy hit 2 -> 1.5; cautious turf 5 -> 5.5, income 1.1 -> 1.3,
+    // garrison 1.2 -> 1.0. Rotated 300: greedy 32.3 / aggressive 20.3 / cautious 15.0 -> about 29 / 22 / 20.
+    greedy:     { minP: 0.54, comfort: 0.80, turf: 5, income: 1.6, hq: 0.8, hit: 1.5, contract: 1.0,
       build: { racket: 1.6, safehouse: 1.0, front: 1.3 }, garrison: 1.0, risk: 0.5, leader: 1.3 },
-    cautious:   { minP: 0.54, comfort: 0.82, turf: 5, income: 1.1, hq: 0.9, hit: 2, contract: 1.6,
-      build: { racket: 0.8, safehouse: 1.4, front: 1.2 }, garrison: 1.2, risk: 0.5, leader: 1.4 },
+    cautious:   { minP: 0.54, comfort: 0.82, turf: 5.5, income: 1.3, hq: 0.9, hit: 2, contract: 1.6,
+      build: { racket: 0.8, safehouse: 1.4, front: 1.2 }, garrison: 1.0, risk: 0.5, leader: 1.4 },
     turtle:     { minP: 0.95, comfort: 0.99, turf: 2, income: 1.0, hq: 0.2, hit: 0, contract: 0.5,     // sim-only baseline
       build: { racket: 1.0, safehouse: 2.0, front: 1.0 }, garrison: 3, risk: 2, leader: 1 },
   };
@@ -134,6 +136,94 @@
     return v;
   }
 
+  // ---------- intents (WO-20261211-0907-1) ----------
+  // At dawn each rival names one block next to its turf (js/engine.js calls this through setIntentPicker).
+  // The personality is the tell: aggressive -> rival blocks, HQs and the leader; greedy -> the money;
+  // cautious -> the marked contract, else whoever crowds its HQ. Uses the game's seeded RNG (s.rand).
+  function bestOdds(s, pid, X, cash) {            // rough best odds tonight from one source (+ recruits)
+    const d = s.tiles[X], bonus = Engine.defBonus(s, d), atk = Engine.curEvent(s).attackBonus || 0;
+    let best = 0;
+    for (const id of Engine.neighbors(s, X)) {
+      const t = s.tiles[id];
+      if (t.owner !== pid) continue;
+      const n = Math.max(0, t.goons - 1) + Math.floor(cash / Engine.recruitCostAt(s, t));
+      if (n > 0) best = Math.max(best, Engine.fightOdds(s, n, d.goons, bonus, atk).winP);
+    }
+    return best;
+  }
+  function pickIntent(s, pid) {
+    const C = s.cfg.intents || {}, pl = s.players[pid];
+    if (!pl.alive || !PERSONALITIES[pl.ai]) return null;   // humans and sim-only policies announce nothing
+    const P = settings(s, pid), mine = Engine.owned(s, pid);
+    if (!mine.length) return null;
+    const me = pl, ctx = { me, mine, conn: Engine.connectedSet(s, pid), hqDist: Engine.distances(s, me.hq) };
+    const lead = Engine.leader(s);
+    ctx.lead = lead >= 0 && lead !== pid ? lead : -1;
+    let cands = [];
+    for (const t of mine) for (const n of Engine.neighbors(s, t.id)) {
+      const d = s.tiles[n];
+      if (d.owner !== pid && Engine.passable(s, d) && !cands.includes(n)) cands.push(n);
+    }
+    if (!cands.length) return null;
+    cands.sort((a, b) => a - b);                    // stable order -> same RNG draws everywhere
+    // Easy: a rival that borders the human names one of the human's blocks often enough to learn from.
+    const human = id => { const o = s.tiles[id].owner; return o >= 0 && !s.players[o].ai; };
+    if ((pl.difficulty || s.difficulty) === 'easy' && cands.some(human) && s.rand() < (C.humanShareEasy || 0)) cands = cands.filter(human);
+    const cash = me.cash + Engine.incomeOf(s, pid).net;   // roughly what it will have on its turn
+    // a public promise it can't keep is no tell: prefer blocks it can hit at decent odds tonight
+    const feasOf = {};
+    for (const X of cands) feasOf[X] = bestOdds(s, pid, X, cash);
+    const doable = cands.filter(X => feasOf[X] >= (C.pickP || 0));
+    if (doable.length) cands = doable;
+    let best = null;
+    for (const X of cands) {
+      const d = s.tiles[X], hq = Engine.isHQ(s, d), inc = incomeOfTile(s, d);
+      const value = Math.max(1, tileValue(s, pid, X, P, ctx));
+      let score = value, reason = d.owner >= 0 ? 'hit' : 'grab';
+      if (pl.ai === 'aggressive') {
+        if (d.owner >= 0) score *= 2.2;
+        if (hq) { score *= 2.5; reason = 'hq'; } else if (d.owner >= 0 && d.owner === ctx.lead) { score *= 1.6; reason = 'leader'; }
+      } else if (pl.ai === 'greedy') {
+        score = value * 0.3 + (inc + (d.biz === 'racket' ? 4 : 0)) * 8;
+        if (inc >= 3 || d.biz === 'racket') reason = 'income';
+      } else if (pl.ai === 'cautious') {
+        if (X === s.contract) { score += 200; reason = 'contract'; }
+        else if (d.owner >= 0 && ctx.hqDist[X] <= 2) { score *= 2.2; reason = 'threat'; }
+      }
+      const feas = feasOf[X];
+      score *= (0.25 + feas) * (0.8 + 0.4 * s.rand());
+      if (!best || score > best.score) best = { score, tile: X, reason };
+    }
+    return best && { tile: best.tile, reason: best.reason };
+  }
+
+  // Tonight's intent first: recruit at the best block next to it, then attack (see CONFIG.intents).
+  function pursueIntent(s, pid, P, ctx) {
+    const C = s.cfg.intents || {}, it = s.intents && s.intents[pid];
+    if (!C.enabled || !it || it.status !== 'open') return null;
+    const d = s.tiles[it.tile];
+    if (d.owner === pid || !Engine.passable(s, d)) return null;     // got it already / gone: drop it
+    const bonus = Engine.defBonus(s, d), atk = Engine.curEvent(s).attackBonus || 0;
+    let best = null;
+    for (const id of Engine.neighbors(s, d.id)) {
+      const src = s.tiles[id];
+      if (src.owner !== pid) continue;                                  // no longer adjacent -> nothing here
+      // committed: every fresh goon may go, except the HQ's guard
+      const a = src.id === ctx.me.hq ? avail(s, pid, src, P, ctx) : Engine.fresh(src), rc = Engine.recruitCostAt(s, src);
+      const buyable = Math.floor(Math.max(0, ctx.me.cash - ctx.reserve) / rc);
+      let pick = null;
+      for (let n = 1; n <= a + buyable; n++) {
+        const w = Engine.fightOdds(s, n, d.goons, bonus, atk).winP;
+        pick = { n, w, src: src.id, recruit: Math.max(0, n - a) };
+        if (w >= C.comfortP) break;
+      }
+      if (pick && (!best || pick.w > best.w + 1e-9 || (Math.abs(pick.w - best.w) < 1e-9 && pick.recruit < best.recruit))) best = pick;
+    }
+    if (!best || best.w < C.commitP) return null;
+    return best.recruit ? { type: 'recruit', pid, tile: best.src, n: best.recruit }
+      : { type: 'move', pid, from: best.src, to: d.id, n: best.n };
+  }
+
   // ---------- the planner ----------
   function bestAttack(s, pid, P, ctx) {
     const cost = s.cfg.economy.recruitCost, ev = Engine.curEvent(s), atkBonus = ev.attackBonus || 0;
@@ -195,14 +285,27 @@
   }
 
   // Top up the most valuable block a rival is likely to take next night.
+  // Bosses read the paper too: the strongest strike a rival has publicly promised on this block tonight.
+  function promised(s, pid, tileId) {
+    let best = 0;
+    for (const k in (s.intents || {})) {
+      const it = s.intents[k];
+      if (it.status !== 'open' || it.tile !== tileId || +k === pid) continue;
+      let g = 0;
+      for (const n of Engine.neighbors(s, tileId)) if (s.tiles[n].owner === +k) g += Math.max(0, s.tiles[n].goons - 1);
+      best = Math.max(best, g + Math.floor(s.players[k].cash / s.cfg.economy.recruitCost));
+    }
+    return best;
+  }
   function defend(s, pid, P, ctx, spend) {
     let best = null;
     for (const t of ctx.mine) {
-      const isHQ = ctx.me.hq === t.id, threat = isHQ ? ctx.hqThreat : threatOf(s, t.id, pid, true);
+      const isHQ = ctx.me.hq === t.id, called = promised(s, pid, t.id);
+      const threat = Math.max(called, isHQ ? ctx.hqThreat : threatOf(s, t.id, pid, true));
       if (!threat) continue;
       const rc = Engine.recruitCostAt(s, t);
       if (spend < rc) continue;
-      const v = isHQ ? 60 : incomeOfTile(s, t) * 3 + (t.biz ? 8 : 0) + (t.id === s.contract ? 20 : 0) + cutLoss(s, pid, t.id);
+      const v = (isHQ ? 60 : incomeOfTile(s, t) * 3 + (t.biz ? 8 : 0) + (t.id === s.contract ? 20 : 0) + cutLoss(s, pid, t.id)) + (called ? 12 : 0);
       const lose = Engine.fightOdds(s, threat, t.goons, Engine.defBonus(s, t), 0).winP;
       const bar = 0.45 / P.garrison;
       if (lose < bar || v * lose < 6) continue;
@@ -300,9 +403,14 @@
     const hqLose = Engine.fightOdds(s, ctx.hqThreat, hq.goons, Engine.defBonus(s, hq), 0).winP;
     if (hqLose > 0.2 / P.garrison && me.cash >= Engine.recruitCostAt(s, hq)) return { type: 'recruit', pid, tile: me.hq, n: 1 };
 
+    // 1b. The intent the paper announced this morning (CONFIG.intents.priority 'first').
+    const first = (s.cfg.intents || {}).priority !== 'afterBuild';
+    if (first) { const ia = pursueIntent(s, pid, P, ctx); if (ia) return ia; }
+
     // 2. A business that pays back fast beats another coin-flip fight.
     const bb = bestBuild(s, pid, P, ctx, spend);
     if (bb && bb.gain > s.cfg.business[bb.action.kind].cost * 2.5) return bb.action;
+    if (!first) { const ia = pursueIntent(s, pid, P, ctx); if (ia) return ia; }
 
     // 3. Best +EV attack (or the recruit that enables it).
     const atk = bestAttack(s, pid, P, ctx);
@@ -341,7 +449,8 @@
     }
   }
 
-  const AI = { planNext, apply, PERSONALITIES, DIFFICULTY };
+  const AI = { planNext, apply, pickIntent, PERSONALITIES, DIFFICULTY };
+  if (Engine.setIntentPicker) Engine.setIntentPicker(pickIntent);
   if (typeof module !== 'undefined' && module.exports) module.exports = AI;
   else root.AI = AI;
 })(typeof window !== 'undefined' ? window : globalThis);

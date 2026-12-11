@@ -62,7 +62,7 @@ function run(diffs) {
   const R = {
     wins: Array(N).fill(0), reasons: {}, lengths: [], persWins: {}, persSeats: {}, st: {}, builds: {},
     contact: [], capR: BUCKETS.map(() => [0, 0]), winPts: [], margin: [], notEra1: 0, era1: 0,
-    contracts: 0, era1Contract: 0, hqFalls: 0, elims: 0, acts: [], dumbActs: [], paintAfter16: 0, t0: Date.now(),
+    contracts: 0, era1Contract: 0, intents: 0, intentRes: {}, intentKinds: {}, hqFalls: 0, elims: 0, acts: [], dumbActs: [], paintAfter16: 0, t0: Date.now(),
   };
   for (let g = 0; g < GAMES; g++) {
     const rot = flags.rotate ? g % N : 0;
@@ -78,6 +78,8 @@ function run(diffs) {
       if (e.type === 'hqFall') R.hqFalls++;
       if (e.type === 'nightStart' && e.era === 0 && e.contract >= 0) e1c = 1;
       if (e.type === 'eliminated') R.elims++;
+      if (e.type === 'intent') { R.intents++; R.intentKinds[e.reason] = (R.intentKinds[e.reason] || 0) + 1; }
+      if (e.type === 'intentResult') R.intentRes[e.status] = (R.intentRes[e.status] || 0) + 1;
       if (e.type === 'era' && e.era === 0) { const st = e.standings.filter(x => x.turf != null); era1Lead = st.sort((a, b) => b.turf - a.turf)[0].pid; }
     });
     const touching = () => s.tiles.some(t => t.owner >= 0 && Engine.neighbors(s, t.id).some(n => s.tiles[n].owner >= 0 && s.tiles[n].owner !== t.owner));
@@ -121,6 +123,8 @@ function report(R, diffs) {
   console.log(`per player per game: hits ${per('hits')}, taken ${per('taken')}, loots ${per('loots')}, contracts ${per('contracts')}, HQs taken ${per('hqTaken')}`);
   console.log('builds per player:   ' + Object.entries(R.builds).map(([k, v]) => `${k} ${(v / PN).toFixed(2)}`).join(', ') + `   per game: contracts paid ${(R.contracts / GAMES).toFixed(1)}, HQ falls ${(R.hqFalls / GAMES).toFixed(1)}, eliminations ${(R.elims / GAMES).toFixed(2)}`);
   console.log(`winner was not the era-1 turf leader: ${share(R.notEra1, R.era1)}   games with a contract in era 1: ${pct(R.era1Contract)}`);
+  const IR = R.intentRes, att = (IR.done || 0) + (IR.failed || 0);
+  console.log(`intents: ${(R.intents / GAMES).toFixed(1)} per game   attempted ${share(att, R.intents)}   succeeded ${share(IR.done || 0, R.intents)} (${share(IR.done || 0, att)} of attempts)   dropped ${share(IR.dropped || 0, R.intents)}   why: ` + Object.entries(R.intentKinds).map(([k, v]) => `${k} ${share(v, R.intents)}`).join(' '));
   console.log(`actions per AI turn: avg ${f1(avg(R.acts))}, max ${Math.max(0, ...R.acts)}` + (R.dumbActs.length ? `   per dumb (human-like) turn: avg ${f1(avg(R.dumbActs))}` : ''));
 }
 
