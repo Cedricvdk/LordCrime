@@ -152,7 +152,8 @@
     return best;
   }
   // opts (WO-20261211-1005-1): {onlyOwners:[pids]} keep only blocks those bosses own; {exclude: pid} drop that
-  // owner's blocks; {tip:true} a tip-off re-pick: no Easy human filter, no race bonus, and hash noise instead of
+  // owner's blocks; {awayFrom: pid} (WO-20261211-1101-1, the tip-off's rumour) drop blocks that border that boss's
+  // blocks (onlyOwners:[-1] keeps open blocks only); {tip:true} a tip-off re-pick: no Easy human filter, no race bonus, and hash noise instead of
   // s.rand (the tip-off must not move the game's RNG, so an undo + re-tip lands on the same block).
   const isHumanSeat = (s, o) => o >= 0 && !PERSONALITIES[s.players[o].ai];   // the player (sim: 'dumb' / null seats)
   function topRival(s, pid) {                       // Engine.leader's order (points, blocks, income) without pid
@@ -183,6 +184,8 @@
     }
     if (opts.onlyOwners) cands = cands.filter(X => opts.onlyOwners.includes(s.tiles[X].owner));
     if (opts.exclude != null) cands = cands.filter(X => s.tiles[X].owner !== opts.exclude);
+    if (opts.awayFrom != null) cands = cands.filter(X => s.tiles[X].owner !== opts.awayFrom
+      && !Engine.neighbors(s, X).some(n => s.tiles[n].owner === opts.awayFrom));
     if (!cands.length) return null;
     cands.sort((a, b) => a - b);                    // stable order -> same RNG draws everywhere
     const rand = opts.tip ? (() => { let k = 0; return () => hash01(s.seed, s.night, pid, 7177, k++); })() : s.rand;
@@ -261,6 +264,8 @@
     for (const X of targets) {
       if (P.D.skip && hash01(s.seed, s.night, pid, X, ctx.step) < P.D.skip) continue;
       if (s.tiles[X].owner >= 0 && s.tiles[X].owner === ctx.spared) continue;   // tipped off: leaves the tipper alone tonight
+      if (X === ctx.sparedTile) continue;                                         // ...and drops the race it was tipped off
+
       const d = s.tiles[X], bonus = Engine.defBonus(s, d);
       const value = tileValue(s, pid, X, P, ctx);
       const threat = threatOf(s, X, pid, false);
@@ -425,6 +430,7 @@
     // WO-20261211-1005-1: a boss the paper tipped off chases the new target and leaves the tipper alone tonight
     const myIt = s.intents && s.intents[pid];
     ctx.spared = myIt && myIt.tipped && myIt.night === s.night ? myIt.tippedBy : -1;
+    ctx.sparedTile = ctx.spared >= 0 ? myIt.from : -1;   // WO-20261211-1101-1: a tipped race block stays the tipper's to take
     const spend = me.cash - ctx.reserve;
 
     // 1. HQ in danger -> guard it first.

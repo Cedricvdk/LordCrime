@@ -28,16 +28,23 @@
 //          ('done' at the capture, 'failed' at the repel, 'dropped' at the end of the rival's turn). A 'failed' result with
 //          defender === 0 is "the human held" (fx: CALLED IT stamp).
 //
-//  TIP-OFF (WO-20261211-1005-1): once a night, pay CONFIG.intents.tipCost to turn a rival's open strike on one of
-//  YOUR blocks onto a block of ANOTHER boss that rival can reach (the AI picker re-picks among those; deterministic,
-//  it never draws from s.rand, so tip -> undo -> tip gives the same target and no dice move).
-//    Engine.tipOffOptions(s, pid) -> [{rival, tile, ok, cost, to?, reason?}]  one row per open strike on pid's blocks;
-//        ok:false rows carry the reason to grey the button out: 'already tipped tonight' | 'need $6' |
-//        'no other boss in reach' | 'not your turn'. ok:true rows carry `to`, the block it would swing to.
-//    Engine.tipOff(s, pid, rivalPid) -> {ok:true, tile, from, cost} | {ok:false, reason}
+//  TIP-OFF (WO-20261211-1005-1, widened by WO-20261211-1101-1): once a night, pay CONFIG.intents.tipCost to turn a
+//  rival's open intent that is a STRIKE on one of YOUR blocks, or a RACE (an open block that borders one of your
+//  blocks), onto a new target (the AI picker re-picks; deterministic, it never draws from s.rand, so
+//  tip -> undo -> tip gives the same target and no dice move). Target, in order:
+//    mode 'redirect': a block of ANOTHER live boss that rival can reach (the original tip-off);
+//    mode 'rumour':   else an OPEN block that rival can reach that does not border you (it "chases a rumour");
+//    else illegal: 'nobody else in reach'.
+//  Either way the tipped rival leaves you alone tonight (no attacks on your blocks, and it won't take the raced block).
+//    Engine.tipOffOptions(s, pid) -> [{rival, tile, ok, cost, race, to?, mode?, reason?}]  one row per open strike or
+//        race on pid; race:true = the intent is on an open block next to pid. ok:false rows carry the reason to grey
+//        the button out: 'already tipped tonight' | 'need $6' | 'nobody else in reach' | 'not your turn'.
+//        ok:true rows carry `to` (the block it would swing to) and mode:'redirect'|'rumour'.
+//    Engine.tipOff(s, pid, rivalPid) -> {ok:true, tile, from, cost, mode, race} | {ok:false, reason}
 //        Effects: cash -= cost, players[pid].tipNight = s.night, stats[pid].tipOffs++, and the intent is rewritten
-//        in place: {tile, kind, owner, reason, headline:'tipped', tipped:true, tippedBy:pid, from:<old tile>}.
-//        Event 'intent' {pid:rival, tile, kind, owner, reason, headline:'tipped', tipped:true, from, by:pid, cost, cash}.
+//        in place: {tile, kind, owner, reason, headline, tipped:true, tippedBy:pid, from:<old tile>, mode, race}
+//        with headline 'tipped' (redirect) or 'rumour' (reason 'rumour', kind 'take', owner -1).
+//        Event 'intent' {pid:rival, tile, kind, owner, reason, headline, tipped:true, from, by:pid, cost, cash, mode, race}.
 //    Undo: no dice are rolled. Snapshot/restore s.intents together with s.players and s.stats and it rolls back.
 //  'intentResult' also carries tipped / tippedBy (tip paid off: status 'done' with tippedBy === 0), and
 //  status 'dropped' with defender === 0 is "the rival backed off you" (SCARED OFF).
@@ -97,25 +104,35 @@
     const C = s.cfg.intents || {}, p = s.players[pid], it = s.intents && s.intents[rivalPid];
     if (s.over || pid !== s.current || !p || !p.alive) return 'not your turn';
     if (!it || it.status !== 'open' || !s.players[rivalPid].alive) return 'no strike to turn';
-    if (s.tiles[it.tile].owner !== pid) return 'not aimed at you';
+    const t0 = s.tiles[it.tile], race = t0.owner < 0 && neighbors(s, t0.id).some(n => s.tiles[n].owner === pid);
+    if (t0.owner !== pid && !race) return 'not aimed at you';
     if (p.tipNight === s.night) return 'already tipped tonight';
     const cost = C.tipCost == null ? 6 : C.tipCost;
     if (p.cash < cost) return 'need $' + cost;
     const others = s.players.filter(q => q.alive && q.id !== pid && q.id !== rivalPid).map(q => q.id);
-    const pick = others.length && INTENT_PICKER ? INTENT_PICKER(s, rivalPid, { onlyOwners: others, tip: true }) : null;
-    if (!pick || pick.tile == null || pick.tile < 0) return 'no other boss in reach';
-    if (out) { out.to = pick.tile; out.reason = pick.reason; out.cost = cost; }
+    // 1st choice: a block of another live boss the rival can reach (a redirect); else an open block it can reach that
+    // doesn't border pid (a rumour, WO-20261211-1101-1); else the tip is illegal.
+    let pick = others.length && INTENT_PICKER ? INTENT_PICKER(s, rivalPid, { onlyOwners: others, tip: true }) : null, mode = 'redirect';
+    if (!pick || pick.tile == null || pick.tile < 0) {
+      pick = INTENT_PICKER ? INTENT_PICKER(s, rivalPid, { onlyOwners: [-1], awayFrom: pid, tip: true }) : null; mode = 'rumour';
+    }
+    if (!pick || pick.tile == null || pick.tile < 0) return 'nobody else in reach';
+    if (out) { out.to = pick.tile; out.reason = mode === 'rumour' ? 'rumour' : pick.reason; out.cost = cost; out.mode = mode; out.race = race; }
     return null;
   }
-  // Every open rival strike on pid's blocks, legal or not, for the paper's buttons and the bots:
-  //   [{rival, tile, ok, reason?, cost, to?}]   reason: 'already tipped tonight' | 'need $6' | 'no other boss in reach' | ...
+  // Every open rival strike on pid's blocks or race next to them, legal or not, for the paper's buttons and the bots:
+  //   [{rival, tile, ok, reason?, cost, race, to?, mode?}]   reason: 'already tipped tonight' | 'need $6' | 'nobody else in reach' | ...
   function tipOffOptions(s, pid) {
     const C = s.cfg.intents || {}, cost = C.tipCost == null ? 6 : C.tipCost, out = [];
     for (const k in (s.intents || {})) {
       const it = s.intents[k];
-      if (it.status !== 'open' || !s.players[it.pid].alive || s.tiles[it.tile].owner !== pid) continue;
+      const t = s.tiles[it.tile];
+      if (it.status !== 'open' || it.pid === pid || !s.players[it.pid].alive) continue;
+      const race = t.owner < 0 && neighbors(s, t.id).some(n => s.tiles[n].owner === pid);
+      if (t.owner !== pid && !race) continue;
       const o = {}, why = tipOffCheck(s, pid, it.pid, o);
-      out.push(why ? { rival: it.pid, tile: it.tile, ok: false, reason: why, cost } : { rival: it.pid, tile: it.tile, ok: true, cost, to: o.to });
+      out.push(why ? { rival: it.pid, tile: it.tile, ok: false, reason: why, cost, race }
+        : { rival: it.pid, tile: it.tile, ok: true, cost, to: o.to, mode: o.mode, race });
     }
     return out.sort((a, b) => a.rival - b.rival);
   }
@@ -125,9 +142,10 @@
     const p = s.players[pid], it = s.intents[rivalPid], t = s.tiles[o.to], from = it.tile;
     p.cash -= o.cost; p.tipNight = s.night; s.stats[pid].tipOffs++;
     const kind = t.owner < 0 ? 'take' : isHQ(s, t) ? 'hitHQ' : 'hit';
-    Object.assign(it, { tile: t.id, kind, owner: t.owner, reason: o.reason || kind, headline: 'tipped', tipped: true, tippedBy: pid, from });
-    emit(s, 'intent', { pid: rivalPid, tile: t.id, kind, owner: t.owner, reason: it.reason, headline: 'tipped', tipped: true, from, by: pid, cost: o.cost, cash: p.cash });
-    return { ok: true, tile: t.id, from, cost: o.cost };
+    const headline = o.mode === 'rumour' ? 'rumour' : 'tipped';
+    Object.assign(it, { tile: t.id, kind, owner: t.owner, reason: o.reason || kind, headline, tipped: true, tippedBy: pid, from, mode: o.mode, race: o.race });
+    emit(s, 'intent', { pid: rivalPid, tile: t.id, kind, owner: t.owner, reason: it.reason, headline, tipped: true, from, by: pid, cost: o.cost, cash: p.cash, mode: o.mode, race: o.race });
+    return { ok: true, tile: t.id, from, cost: o.cost, mode: o.mode, race: o.race };
   }
 
   // ---------- game ----------

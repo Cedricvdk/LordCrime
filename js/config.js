@@ -75,6 +75,7 @@
       comfortP: 0.55,              // ...and recruits up to these odds when it can afford to (0.55 -> 21/36: a real gamble, so defending pays)
       pickP: 0.6,                  // it names a block it could take at these odds at dawn, if it has one
       // WO-20261211-1005-1 tip-off: once a night, pay the paper to turn a rival's strike on you onto another boss.
+      // WO-20261211-1101-1: also a race (open block next to you); with no other boss in reach, a rumour (open block away from you).
       tipCost: 6,                  // $ (two goons). The sim turns it off with --override=intents.tipCost=999
       // WO-20261211-1005-3: on nights 1..raceNights a rival prefers open blocks that border it AND the human (a race)
       raceNights: 3, raceBonus: 4, // score multiplier for such a block
@@ -110,6 +111,10 @@
         // WO-20261211-1005-1: a tipped strike (intent.tipped): the player sold the rival a new target. {owner} is
         // always another boss here (a tip only points at owned blocks), never "you" or "nobody".
         tipped:   ['{boss} hears {owner} talked', '{boss} turns on {owner}', 'A tip sends {boss} to {block}', '{boss} changes plans: {block}'],
+        // WO-20261211-1101-1: a rumour (intent.headline 'rumour', intent.mode 'rumour'): no other boss was in reach, so the
+        // tip sent the rival after an OPEN block away from you. {owner} is "nobody" here: use {boss} and {block} only.
+        // PLACEHOLDERS for the copy-editor (ui.js headlineFor must pick the 'rumour' slot when it.mode === 'rumour').
+        rumour:   ['{boss} chases a rumour to {block}', 'A tip sends {boss} to {block}', '{boss} hears {block} is easy', '{boss} heads off to {block}'],
         // One voice per personality (CONFIG.players[].ai), by target: take = open block, hit = a rival's block,
         // you = the player's block, hitHQ = a boss's HQ. Not read yet: the picker needs to set the key and pick a
         // variant with s.rand so the Daily City reads the same for everyone.
@@ -119,6 +124,7 @@
           you:   ['{boss} gunning for {block}', '{boss} swears you lose {block}', '{boss} to you: hand it over', '{boss} names you. You\'re next'],
           hitHQ: ['{boss} marches on {owner}\'s HQ', '{boss} wants {owner}\'s head', '{boss} vows to burn {owner} out', '{boss} goes for {owner}\'s throat'],
           tipped: ['{boss} hears {owner} talked. Bats out.', '{boss} turns her boys on {block}', 'A tip about {owner}. {boss} is coming', '{boss} swings round to {block}'],
+          rumour: ['{boss} chases a rumour to {block}', '{boss} heads off to {block}', '{boss} hears {block} is easy', 'A tip sends {boss} to {block}'], // placeholder
         },
         greedy: { // Silk Malone: money
           take:  ['{boss} smells profit at {block}', '{boss} prices up {block}', '{boss} counts the take at {block}', '{boss} has a buyer for {block}'],
@@ -126,6 +132,7 @@
           you:   ['{boss} wants a cut of {block}', '{boss} calls in {block}', '{boss} says you owe him', '{boss} has a price on {block}'],
           hitHQ: ['{boss} forecloses on {owner}\'s HQ', '{boss} wants {owner}\'s safe', '{boss} calls in {owner}\'s HQ', '{boss} closes {owner}\'s account'],
           tipped: ['{boss} hears {owner} is short', '{boss} shops at {block} instead', '{boss} calls in {owner} instead', '{boss} finds a bargain at {block}'],
+          rumour: ['{boss} chases a rumour to {block}', '{boss} hears {block} is cheap', '{boss} heads off to {block}', 'A tip sends {boss} to {block}'], // placeholder
         },
         cautious: { // The Deacon: pious, patient
           take:  ['{boss} prays over {block}', '{boss} lays hands on {block}', '{boss} vows to save {block}', '{boss} waited. Now {block}'],
@@ -133,6 +140,7 @@
           you:   ['{boss} prays for {block}', '{boss} lights a candle for you', '{boss} forgives you. Not {block}', '{boss} will cast you out'],
           hitHQ: ['{boss} reads {owner} the last rites', '{boss} calls {owner} to judgment', '{boss} knocks at {owner}\'s door', '{boss} says {owner}\'s house falls'],
           tipped: ['{boss} hears {owner} has sinned', 'A confession sends {boss} to {block}', '{boss} turns his eyes to {block}', '{boss} will judge {owner} tonight'],
+          rumour: ['{boss} chases a rumour to {block}', '{boss} is called to {block}', '{boss} heads off to {block}', 'A tip sends {boss} to {block}'], // placeholder
         },
       },
     },

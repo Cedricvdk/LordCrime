@@ -30,13 +30,15 @@ if (flags.seats) flags.seats.split(',').forEach((p, i) => { lineup[i] = p; });
 const N = cfg.players.length;
 
 // WO-20261211-1005-1: dumb tips the paper off whenever a strike is aimed at its HQ or its highest-income block
-// and it can afford it (turn off with --override=intents.tipCost=999).
+// and it can afford it (turn off with --override=intents.tipCost=999); WO-20261211-1101-1: also a race (a rival
+// heading for an open block next to it) while it holds at most 6 blocks.
 function dumbTip(s, pid) {
   const mine = Engine.owned(s, pid);
   if (!mine.length) return;
   const top = Math.max(...mine.map(t => Engine.tileIncome(s, t, false)));
-  const opt = Engine.tipOffOptions(s, pid).filter(o => o.ok)
-    .find(o => o.tile === s.players[pid].hq || Engine.tileIncome(s, s.tiles[o.tile], false) >= top);
+  const ok = Engine.tipOffOptions(s, pid).filter(o => o.ok);
+  const opt = ok.find(o => !o.race && (o.tile === s.players[pid].hq || Engine.tileIncome(s, s.tiles[o.tile], false) >= top))
+    || (mine.length <= 6 && ok.find(o => o.race));       // WO-20261211-1101-1: and a race while it is small
   if (opt) Engine.tipOff(s, pid, opt.rival);
 }
 // Critic's dumb policy: best income/cost target it can hit with power+1, HQ keeps 2, never builds.
@@ -74,7 +76,7 @@ function run(diffs) {
   const R = {
     wins: Array(N).fill(0), reasons: {}, lengths: [], persWins: {}, persSeats: {}, st: {}, builds: {},
     contact: [], capR: BUCKETS.map(() => [0, 0]), winPts: [], margin: [], notEra1: 0, era1: 0,
-    contracts: 0, era1Contract: 0, intents: 0, intentRes: {}, intentKinds: {}, persWhy: {}, firstOn0: [], tipped: 0, tipDone: 0, tipFail: 0, hqFalls: 0, elims: 0, acts: [], dumbActs: [], paintAfter16: 0, t0: Date.now(),
+    contracts: 0, era1Contract: 0, intents: 0, intentRes: {}, intentKinds: {}, persWhy: {}, firstOn0: [], tipped: 0, tipDone: 0, tipFail: 0, firstTip0: [], tipWhy: {}, tipRows: 0, tipModes: {}, hqFalls: 0, elims: 0, acts: [], dumbActs: [], paintAfter16: 0, t0: Date.now(),
   };
   for (let g = 0; g < GAMES; g++) {
     const rot = flags.rotate ? g % N : 0;
@@ -91,7 +93,7 @@ function run(diffs) {
       if (e.type === 'hqFall') R.hqFalls++;
       if (e.type === 'nightStart' && e.era === 0 && e.contract >= 0) e1c = 1;
       if (e.type === 'eliminated') R.elims++;
-      if (e.type === 'intent' && e.tipped) R.tipped++;
+      if (e.type === 'intent' && e.tipped) { R.tipped++; const m = e.mode || 'redirect'; R.tipModes[m] = (R.tipModes[m] || 0) + 1; }
       else if (e.type === 'intent') {
         R.intents++; R.intentKinds[e.reason] = (R.intentKinds[e.reason] || 0) + 1;
         const w = R.persWhy[seats[e.pid]] = R.persWhy[seats[e.pid]] || { n: 0 }; w.n++; w[e.reason] = (w[e.reason] || 0) + 1;
@@ -100,13 +102,27 @@ function run(diffs) {
       if (e.type === 'era' && e.era === 0) { const st = e.standings.filter(x => x.turf != null); era1Lead = st.sort((a, b) => b.turf - a.turf)[0].pid; }
     });
     const touching = () => s.tiles.some(t => t.owner >= 0 && Engine.neighbors(s, t.id).some(n => s.tiles[n].owner >= 0 && s.tiles[n].owner !== t.owner));
-    let seenNight = 0, first0 = 0;
+    let seenNight = 0, first0 = 0, seen0 = 0, firstTip = 0;
+    // WO-20261211-1101-1: at seat 0's dawn, every strike or race on seat 0 and what Engine.tipOffOptions says about it
+    const tipDawn = () => {
+      const rows = Engine.tipOffOptions(s, 0), byRival = {};
+      rows.forEach(o => { byRival[o.rival] = o; });
+      for (const it of Object.values(s.intents)) {
+        if (it.pid === 0 || it.status !== 'open') continue;
+        const t = s.tiles[it.tile];
+        if (!(t.owner === 0 || (t.owner < 0 && Engine.neighbors(s, t.id).some(n => s.tiles[n].owner === 0)))) continue;
+        const o = byRival[it.pid], why = !o ? 'race not tippable' : o.ok ? 'legal (' + (o.mode || 'redirect') + ')' : o.reason;
+        R.tipRows++; R.tipWhy[why] = (R.tipWhy[why] || 0) + 1;
+      }
+      if (!firstTip && rows.some(o => o.ok)) firstTip = s.night;
+    };
     // first night seat 0 is named (an intent on its block) or raced (an intent on an open block bordering it), seen at dawn
     const on0 = () => Object.values(s.intents).some(it => { const t = s.tiles[it.tile]; if (it.pid === 0) return false;
       return t.owner === 0 || (t.owner < 0 && Engine.neighbors(s, t.id).some(n => s.tiles[n].owner === 0)); });
     while (!s.over && guard++ < 100000) {
       if (s.night !== seenNight) { seenNight = s.night; if (!first0 && s.players[0].alive && on0()) first0 = s.night; }
       if (!contact && touching()) contact = s.night;
+      if (s.current === 0 && seen0 !== s.night && s.players[0].alive && !s.over) { seen0 = s.night; tipDawn(); }
       if (seats[s.current] === 'dumb') { let k = 0; dumbTurn(s, s.current, () => k++); R.dumbActs.push(k); drain(); continue; }
       const a = AI.planNext(s, s.current);
       AI.apply(s, a);
@@ -115,6 +131,7 @@ function run(diffs) {
     }
     R.contact.push(contact || MAXN + 1);
     R.firstOn0.push(first0 || MAXN + 1);
+    R.firstTip0.push(firstTip || MAXN + 1);
     R.era1Contract += e1c;
     R.wins[s.winner]++;
     R.reasons[s.winReason] = (R.reasons[s.winReason] || 0) + 1;
@@ -154,7 +171,10 @@ function report(R, diffs) {
   console.log(`personality tells:   aggressive hq+leader ${sig('aggressive', ['hq', 'leader'])} (want >= 50%) | greedy income ${sig('greedy', ['income'])} (>= 55%) | cautious threat+contract ${sig('cautious', ['threat', 'contract'])} (>= 50%)`);
   const f0 = [...R.firstOn0].sort((a, b) => a - b), q = x => f0[Math.floor(f0.length * x)];
   console.log(`seat 0 first named or raced: median night ${med(R.firstOn0)} (p25 ${q(0.25)}, p75 ${q(0.75)}), by night 2 in ${pct(R.firstOn0.filter(n => n <= 2).length)} of games   (night ${MAXN + 1} = never)`);
-  if (R.tipped || (R.st.tipOffs || 0)) console.log(`tip-offs: ${(R.tipped / GAMES).toFixed(2)} per game   tipped strikes that hit their new target ${share(R.tipDone, R.tipped)} (failed/dropped ${share(R.tipFail, R.tipped)})   called it (strikes on a boss that held) ${per('calledIt')} per player`);
+  const ft = [...R.firstTip0].sort((a, b) => a - b), fq = x => ft[Math.floor(ft.length * x)];
+  console.log(`seat 0 first legal tip: median night ${med(R.firstTip0)} (p25 ${fq(0.25)}, p75 ${fq(0.75)}), never in ${pct(R.firstTip0.filter(n => n > MAXN).length)}   ` +
+    `at dawn, of ${R.tipRows} strikes+races on seat 0: ` + Object.entries(R.tipWhy).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${share(v, R.tipRows)}`).join(' | '));
+  if (R.tipped || (R.st.tipOffs || 0)) console.log(`tip-offs: ${(R.tipped / GAMES).toFixed(2)} per game (` + Object.entries(R.tipModes).map(([k, v]) => `${k} ${share(v, R.tipped)}`).join(' ') + `)   tipped strikes that hit their new target ${share(R.tipDone, R.tipped)} (failed/dropped ${share(R.tipFail, R.tipped)})   called it (strikes on a boss that held) ${per('calledIt')} per player`);
   console.log(`actions per AI turn: avg ${f1(avg(R.acts))}, max ${Math.max(0, ...R.acts)}` + (R.dumbActs.length ? `   per dumb (human-like) turn: avg ${f1(avg(R.dumbActs))}` : ''));
 }
 
