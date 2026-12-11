@@ -115,12 +115,12 @@
         grab:     ['{boss} eyes {block}', '{boss} moves on {block}', '{boss} wants {block}', '{boss} sends the boys to {block}'],
         // WO-20261211-1005-1: a tipped strike (intent.tipped, intent.mode 'redirect'): the player sold the rival a new
         // target. {owner} is always another boss here, never "you" or "nobody".
-        tipped:   ['{boss} turns on {owner}\'s {block}', 'A tip sends {boss} to {block}', '{boss} changes plans: {block}', '{boss} swings round to {block}'],
+        tipped:   ['{boss} hits {block} instead', 'A tip sends {boss} to {block}', '{boss} changes plans: {block}', '{boss} goes for {block} instead'],
         // WO-20261211-1101-1: a tipped rumour (intent.tipped, intent.mode 'rumour', intent.headline 'rumour'): no other
         // boss was in reach, so the tip sent the rival after an OPEN block away from you. {owner} is "nobody": use
         // {boss} and {block} only. ui.js headlineFor should use this slot (voice[ai].rumour, else this list) when
         // it.mode === 'rumour', and the 'tipped' slot when it.mode === 'redirect'.
-        rumour:   ['{boss} chases a rumour to {block}', 'A tip sends {boss} to {block}', '{boss} hears {block} is soft', '{boss} goes looking at {block}'],
+        rumour:   ['{boss} chases a rumour to {block}', 'A tip sends {boss} to {block}', '{boss} tries {block} instead', '{boss} looks at {block} instead'],
         // One voice per personality (CONFIG.players[].ai), by target: take = open block, hit = a rival's block,
         // you = the player's block, hitHQ = a boss's HQ, tipped = a tip sent it onto another boss (mode 'redirect'),
         // rumour = a tip sent it after an open block away from you (mode 'rumour').
@@ -129,29 +129,30 @@
           hit:    ['{boss} guns for {owner}\'s {block}', '{boss} brings bats to {block}', '{boss} vows to bust {block}', '{boss} wants {block} cleared out'],
           you:    ['{boss} gunning for {block}', '{boss} swears you lose {block}', '{boss} to you: hand over {block}', '{boss} names {block}. You\'re next'],
           hitHQ:  ['{boss} storms {owner}\'s {block}', '{boss} wants a head at {block}', '{boss} vows to burn out {block}', '{boss} goes for the throat: {block}'],
-          tipped: ['{boss} turns her boys on {block}', '{boss} hears {block} talked', '{boss} swings round to {block}', 'Bats out: {boss} heads for {block}'],
-          rumour: ['{boss} chases a rumour to {block}', '{boss} hears {block} is soft', '{boss} goes hunting at {block}', 'A tip sends {boss} to {block}'],
+          tipped: ['{boss} turns on {block} instead', '{boss} heads for {block} instead', '{boss} swings round to {block}', 'Change of plan: {boss} hits {block}'],
+          rumour: ['{boss} chases a rumour to {block}', '{boss} hits {block} instead', '{boss} hunts at {block} instead', 'A tip sends {boss} to {block}'],
         },
         greedy: { // Silk Malone: money
-          take:   ['{boss} smells profit at {block}', '{boss} prices up {block}', '{boss} counts the take at {block}', '{boss} has a buyer for {block}'],
+          take:   ['{boss} smells profit at {block}', '{boss} makes an offer on {block}', '{boss} moves in on {block}', '{boss} has a buyer for {block}'],
           hit:    ['{boss} wants a cut of {block}', '{boss} calls in debts at {block}', '{boss} audits {owner}\'s {block}', '{boss} says {block} owes him'],
           you:    ['{boss} wants a cut of {block}', '{boss} calls in {block}', '{boss} says you owe him {block}', '{boss} has a price on {block}'],
           hitHQ:  ['{boss} forecloses on {block}', '{boss} wants the safe at {block}', '{boss} calls in {owner}\'s {block}', '{boss} serves papers on {block}'],
-          tipped: ['{boss} hears {block} won\'t pay', '{boss} shops at {block} instead', '{boss} calls in {block} instead', '{boss} finds a bargain at {block}'],
-          rumour: ['{boss} chases a rumour to {block}', '{boss} hears {block} is cheap', '{boss} smells a deal at {block}', 'A tip sends {boss} to {block}'],
+          tipped: ['{boss} bills {block} instead', '{boss} shops at {block} instead', '{boss} calls in {block} instead', '{boss} switches to {block}'],
+          rumour: ['{boss} chases a rumour to {block}', '{boss} buys {block} cheap instead', '{boss} tries {block} instead', 'A tip sends {boss} to {block}'],
         },
         cautious: { // The Deacon: pious, patient
-          take:   ['{boss} prays over {block}', '{boss} lays hands on {block}', '{boss} vows to save {block}', '{boss} waited. Now {block}'],
-          hit:    ['{boss} preaches against {block}', '{boss} will save {block}', '{boss} casts out {block}', '{boss} prays for {owner}\'s {block}'],
+          take:   ['{boss} claims {block} for God', '{boss} lays hands on {block}', '{boss} takes {block} into the fold', '{boss} waited. Now {block}'],
+          hit:    ['{boss} preaches against {block}', '{boss} will cleanse {block}', '{boss} casts out {block}', '{boss} prays for {owner}\'s {block}'],
           you:    ['{boss} prays for {block}', '{boss} has a candle for {block}', '{boss} forgives you. Not {block}', '{boss} casts you out of {block}'],
           hitHQ:  ['{boss} reads the rites at {block}', '{boss} calls {block} to judgment', '{boss} knocks at {owner}\'s {block}', '{boss} says {block} must fall'],
-          tipped: ['{boss} hears {block} has sinned', 'Confession sends {boss} to {block}', '{boss} turns his eyes to {block}', '{boss} will judge {block} tonight'],
-          rumour: ['{boss} chases a rumour to {block}', '{boss} is called to {block}', '{boss} hears {block} has strayed', 'A tip sends {boss} to {block}'],
+          tipped: ['{boss} finds worse sin at {block}', 'Confession sends {boss} to {block}', '{boss} turns his eyes to {block}', '{boss} judges {block} instead'],
+          rumour: ['{boss} chases a rumour to {block}', '{boss} is called to {block}', '{boss} preaches at {block} instead', 'A tip sends {boss} to {block}'],
         },
       },
-      // WO-20261211-1101-4: tip-off copy for the coach line and the phone ticker (for WO-20261211-1101-2; ui.js
-      // doesn't read these yet). {boss} short rival name, {block} block name, {cost} the tip price (tipCost).
-      // strike = the rival names one of your blocks; race = the rival heads for an open block next to yours.
+      // WO-20261211-1101-4: tip-off copy for the coach line and the phone ticker. {boss} short rival name,
+      // {block} block name, {cost} the tip price (tipCost). No key names here, so phone and desktop share them.
+      // strike = the rival names one of your blocks; race = the rival heads for an open block next to yours;
+      // bait = the coach line after your tip lands (WO-20261211-1204-2): {boss} and {block} only.
       tipCopy: {
         coachStrike: '{boss} is coming for {block}. Pay the paper ${cost} and {boss} hits someone else.',
         coachRace:   '{boss} is racing you for {block}. Pay the paper ${cost} and {boss} goes elsewhere.',
@@ -159,6 +160,7 @@
         tickerRace:   '{boss} races you for {block}',
         button:       'Tip off · ${cost}',
         none:         'Nobody is coming for you tonight. Rivals\' plans are in the paper.',
+        coachBait:    '{boss} took the bait: off to {block} instead.',
       },
     },
 

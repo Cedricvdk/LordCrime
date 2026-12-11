@@ -32,7 +32,7 @@ Sources: `docs/feedback-r4.md` (critic) and `docs/research-r2.md` (comparable ga
 ## Winning
 - **End of each era (nights 4, 8, 12):** points for turf rank (5/3/1/0) and income rank (4/2/1/0).
 - **Other points:** +1 for each contract held at dawn, +2 for taking a rival's HQ.
-- **After night 12,** most points wins.
+- **After night 12,** most points wins. On a tie, more blocks wins, then more net income.
 - **Instant win:** own 70% of the walkable city, or be the last boss standing.
 - **When an HQ falls:**
   - The attacker loots half the boss's cash and scores +2 points.

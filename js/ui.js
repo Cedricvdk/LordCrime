@@ -1120,7 +1120,7 @@
       render();
       if (!(fast || spaceHeld) && Date.now() - night0 < UI_CFG.aiNightCap) await wait(UI_CFG.aiTurnPause);
       let fails = 0; const t0 = Date.now();
-      for (let i = 0; token === gameToken && !S.over && S.current === pid; i++) {
+      for (let i = 0; token === gameToken && !S.over && S.current === pid && me().alive; i++) {
         let a;
         try { a = i >= UI_CFG.maxAiActions || fails >= 3 ? { type: 'end' } : getAI().planNext(S, pid); }
         catch (e) { console.warn('AI.planNext failed — using fallback AI', e); aiBroken = true; a = FallbackAI.planNext(S, pid); }
@@ -1288,7 +1288,7 @@
       <li><b>Score in eras.</b> ${E.count} eras of ${E.nights} nights. Each era ends with ★ for turf rank (${E.turf.join('/')}) and income rank (${E.income.join('/')}). A rival HQ is worth +${c.hqFall.points}★. Most ★ wins, or own ${Math.round(c.victory.dominance * 100)}% of the city to win on the spot.</li>
       <li><b>Spend.</b> ${touchUI ? '<b>+1 goon</b>' : '<kbd>R</kbd>'} hires a goon ($${c.economy.recruitCost}). ${touchUI ? '<b>Racket</b>' : '<kbd>K</kbd>'} builds a racket ($${B.racket.cost}): ${B.racket.incomeMult}× income, but whoever takes the block loots $${B.racket.loot}.</li>
       <li><b>Stay connected.</b> Only blocks linked to your HQ pay. Past ${c.economy.overheadFrom} blocks, each one costs $${c.economy.overhead} a night in payroll. 🌉 Bridges are the only way over the river.</li>
-      <li><b>Read the paper.</b> It names the block each rival goes for tonight, before you move. Once a night, <b>Tip off</b> ($${c.intents ? c.intents.tipCost : 6}) sends a rival who's after you onto another boss. A 📜 contract pays $${ce.cash} and ${ce.points}★ to whoever holds the marked block at dawn.</li>
+      <li><b>Read the paper.</b> It names the block each rival goes for tonight, before you move. Once a night, <b>Tip off</b> ($${c.intents ? c.intents.tipCost : 6}) sends a rival who's coming for you, or racing you to a block, somewhere else. A 📜 contract pays $${ce.cash} and ${ce.points}★ to whoever holds the marked block at dawn.</li>
     </ul>`;
     if (help && S && !S.over) {
       overlay(`<h2>How to play</h2>${howto}<div class="row"><button class="btn big" id="ovGo">Back to the streets</button><button class="btn ghost" id="tutBtn">📖 Picture guide</button></div>`, () => { markHowto(); hideOverlay(); });
@@ -1300,6 +1300,7 @@
       <ul class="intro">
         <li>Take blocks. Every block linked to your 🎩 HQ pays you each night.</li>
         <li><b>Select</b> your block, then <b>hit</b> a glowing one. The % is your chance to win.</li>
+        <li><b>Read the paper.</b> Pay it $${c.intents ? c.intents.tipCost : 6} and a rival hits someone else.</li>
         <li>${E.count * E.nights} nights in ${E.count} eras. Most ★ wins. Tips guide your first game.</li>
       </ul>
       <div class="row diff"><span class="muted">Rivals:</span>${DIFFS.map(d => `<button class="btn${d === difficulty ? ' on' : ''}" data-diff="${d}">${d[0].toUpperCase() + d.slice(1)}</button>`).join('')}<div class="spacer"></div><button class="btn ghost" id="tutBtn" title="An illustrated guide to the rules">📖 How to play</button></div>
@@ -1350,8 +1351,16 @@
     const delay = !p.alive ? 2200 : won ? 1100 : 900;
     const title = won ? 'You run this town.' : !p.alive ? `${S.players[p.eliminatedBy] ? S.players[p.eliminatedBy].name : 'The streets'} finished you.` : `${S.players[S.winner].name} runs the city.`;
     const whyTxt = ({ points: `Most ★ after ${S.cfg.eras.count} eras.`, 'owns the city': `Owned ${Math.round(S.cfg.victory.dominance * 100)}% of the city: instant win.`, 'last boss standing': 'Last boss standing.' }[S.winReason] || S.winReason || '');
-    const reason = !p.alive ? `You lost your last block on night ${p.eliminatedNight}.` : whyTxt;
-    const place = 1 + S.players.filter(q => q.id !== HUMAN && q.points > p.points).length;
+    // Rank with the engine's tiebreak (points, then blocks, then net income), so a lost tie isn't "1st".
+    const rankKey = q => [q.points, Engine.owned(S, q.id).length, Engine.incomeOf(S, q.id).net];
+    const ahead = (a, b) => { const x = rankKey(a), y = rankKey(b); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; };
+    const place = 1 + S.players.filter(q => q.id !== HUMAN && q.alive && ahead(q, p) > 0).length;
+    const top = S.players.filter(q => q.alive).sort((a, b) => ahead(b, a));
+    const [ta, tb] = top, tied = S.winReason === 'points' && tb && ta.points === tb.points;
+    const tieTxt = !tied ? '' : rankKey(ta)[1] !== rankKey(tb)[1]
+      ? ` Tied on ${ta.points}★, won on blocks (${rankKey(ta)[1]} to ${rankKey(tb)[1]}).`
+      : ` Tied on ${ta.points}★ and blocks, won on income.`;
+    const reason = !p.alive ? `You lost your last block on night ${p.eliminatedNight}.` : whyTxt + tieTxt;
     const result = `TURF · city ${S.seed} · ${p.alive ? ordinal(place) : `out on night ${p.eliminatedNight}`} · ${p.points}★`
       + (st.calledIt ? ` · beat ${st.calledIt} strike${st.calledIt === 1 ? '' : 's'}` : '')
       + (st.tipOffs ? ` · ${st.tipOffs} tip-off${st.tipOffs === 1 ? '' : 's'}` : '');
