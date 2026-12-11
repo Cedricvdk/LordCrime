@@ -114,3 +114,13 @@
   padding: 3px 10px 2px; border: 4px double #b3121b; border-radius: 4px; text-shadow: 0 0 1px #b3121b; mix-blend-mode: multiply; }
 .fx-stamp .by { font-size: 12px; font-style: italic; color: #3a3326; margin-top: 4px; }
 .fx-stamp .by i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--pc); margin-right: 5px; vertical-align: 0; }
+
+/* SCARED OFF (WO-20261211-1005-4): the same clipping, stamped in the paper's blue-black ink instead of red */
+.fx-stamp.scared { color: #1d2a5c; }
+.fx-stamp.scared b { border-color: #1d2a5c; text-shadow: 0 0 1px #1d2a5c; }
+/* TIPPED: a small red stamp on the clipping pinned to the rival's new mark */
+.fx-stamp.small { padding: 2px 6px 3px; box-shadow: 0 6px 16px rgba(0,0,0,.7), inset 0 0 14px rgba(120,100,60,.3); }
+.fx-stamp.small b { font-size: clamp(15px, 1.5vw, 20px); letter-spacing: 3px; padding: 2px 7px 1px; border-width: 3px; }
+/* tip paid off: the block the rival just took flashes in your colour for a beat */
+.tile.fx-tipflash .body { animation: fxTipFlash 1s ease-out; }
+@keyframes fxTipFlash { 0%, 18%, 42% { fill: var(--tc); filter: brightness(1.35); } 30% { filter: brightness(.9); } }

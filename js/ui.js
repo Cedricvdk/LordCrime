@@ -435,9 +435,14 @@
         e.g.style.setProperty('--pc', p.color);
       }
       setCls(e.g, 'iarrow' + (you ? ' you' : ''));
-      if (!pins[it.tile]) pins[it.tile] = { color: p.color, you };
+      if (!pins[it.tile]) pins[it.tile] = { color: p.color, you, tipped: !!it.tipped };
+      else if (it.tipped) pins[it.tile].tipped = true;
     });
-    Object.keys(intEls).forEach(pid => { if (!live[pid]) setCls(intEls[pid].g, 'iarrow off'); });
+    Object.keys(intEls).forEach(pid => {
+      const e = intEls[pid];
+      if (!live[pid]) setCls(e.g, 'iarrow off');
+      if (e.ghost && (!live[pid] || e.sig !== e.ghostSig)) { e.ghost.remove(); e.ghost = null; } // tip-off ghost: gone once the strike resolves
+    });
     Object.keys(pins).forEach(id => {
       let e = pinEls[id];
       if (!e) {
@@ -449,10 +454,48 @@
         mk('circle', { cx: 0, cy: -0.17, r: 0.05, class: 'pk' }, P); // the pin
       }
       e.g.style.setProperty('--pc', pins[id].color);
-      setCls(e.g, 'ipin' + (pins[id].you ? ' you' : ''));
+      if (pins[id].tipped && !e.tip) { // a red rubber stamp across the clipping: you sent this one here (WO-20261211-1005-4)
+        const k = anchors[id].k || 1, T = mk('g', { class: 'ptip', transform: `translate(${(0.5 * k).toFixed(2)} ${(-0.42 * k).toFixed(2)}) rotate(-24)` }, e.g);
+        mk('rect', { x: -0.25, y: -0.085, width: 0.5, height: 0.17, rx: 0.02 }, T);
+        mk('text', { x: 0, y: 0.045, 'text-anchor': 'middle' }, T).textContent = 'TIPPED';
+        e.tip = T;
+      }
+      setCls(e.g, 'ipin' + (pins[id].you ? ' you' : '') + (pins[id].tipped ? ' tipped' : ''));
     });
     Object.keys(pinEls).forEach(id => { if (!pins[id]) setCls(pinEls[id].g, 'ipin off'); });
     setCls(intG, 'intents' + (sel >= 0 && myTurn() ? ' quiet' : ''));
+  }
+  // Tip-off (WO-20261211-1005-4): swing rival pid's arrow from its old target `from` to its current one in ~ms.
+  // render() has already drawn the new arrow; this replays the move, then leaves exactly what render() drew.
+  // A faint ghost of the old arrow stays a moment so you see where it pointed. Returns false if there is nothing to swing.
+  function swingIntent(pid, from, ms) {
+    const e = intEls[pid], it = S.intents && S.intents[pid];
+    if (!e || !it || it.status !== 'open' || !anchors[from] || !anchors[it.tile]) return false;
+    const s1 = intentSource(it), s0 = intentSource({ pid, tile: from }); if (s1 < 0) return false;
+    const A0 = anchors[s0 >= 0 ? s0 : s1], A1 = anchors[s1], B0 = anchors[from], B1 = anchors[it.tile];
+    const you = S.tiles[it.tile].owner === HUMAN, bend = pid % 2 ? 1 : -1, sig = e.sig;
+    // the ghost of the old arrow stays (dashed, with a cross where it used to land) until this strike resolves
+    if (e.ghost) e.ghost.remove();
+    const ghost = e.ghost = mk('g', { class: 'ghost' }, intG), g0 = arrowPath(A0, B0, true, bend), m = g0.head.match(/^M([-\d.]+) ([-\d.]+)/);
+    mk('path', { d: g0.line, class: 'gc' }, ghost); mk('path', { d: g0.line, class: 'gl' }, ghost);
+    if (m) { const x = +m[1], y = +m[2], r = 0.1, d = `M${x - r} ${y - r}L${x + r} ${y + r}M${x - r} ${y + r}L${x + r} ${y - r}`; mk('path', { class: 'gc x', d }, ghost); mk('path', { class: 'x', d }, ghost); }
+    intG.insertBefore(ghost, intG.firstChild); e.ghostSig = sig;
+    ghost.style.setProperty('--pc', S.players[pid].color);
+    const end = () => { const d = arrowPath(A1, B1, you, bend); e.case.setAttribute('d', d.line); e.line.setAttribute('d', d.line); e.head.setAttribute('d', d.head); };
+    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) { end(); return true; }
+    const t0 = performance.now(), L = (a, b, k) => a + (b - a) * k;
+    const back = k => { const c = 1.9; return 1 + (c + 1) * Math.pow(k - 1, 3) + c * Math.pow(k - 1, 2); }; // overshoot, then settle: a swing
+    const step = now => {
+      if (e.sig !== sig) return; // the board moved on: render() owns the arrow again
+      const k = Math.min(1, (now - t0) / ms), q = back(k);
+      if (k >= 1) { end(); return; }
+      const a = { x: L(A0.x, A1.x, q), y: L(A0.y, A1.y, q) }, b = { x: L(B0.x, B1.x, q), y: L(B0.y, B1.y, q) };
+      const d = arrowPath(a, b, you, bend);
+      e.case.setAttribute('d', d.line); e.line.setAttribute('d', d.line); e.head.setAttribute('d', d.head);
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+    return true;
   }
   // map coordinates (x, y) -> page pixels; follows the portrait rotation because it reads mapG's own CTM
   function mapToScreen(x, y) {
@@ -887,6 +930,9 @@
         const to = ev.owner >= 0 ? `${poss(ev.owner)} ${bare(t)}` : tileName(t);
         return { cls: 'big', html: `📞 ${who(ev.by)} tipped off the paper: ${who(ev.pid)} goes for ${to} instead` };
       }
+      case 'intentResult': // a strike you redirected landed on another boss (WO-20261211-1005-4)
+        if (ev.status !== 'done' || ev.tippedBy !== HUMAN || ev.defender === HUMAN || ev.pid === HUMAN) return null;
+        return { cls: 'big', html: `📞 Your tip paid off: ${who(ev.pid)} hit ${ev.defender >= 0 ? poss(ev.defender) + ' ' + bare(t) : tileName(t)}` };
       case 'eliminated': return { cls: 'big', html: `☠ ${who(ev.pid)} ${ev.pid === HUMAN ? 'are' : 'is'} finished. No blocks left.` };
       case 'build': { const b = S.cfg.business[ev.kind]; return { html: `${who(ev.pid)} opened a ${BIZ_ICON[ev.kind]} ${b.label.toLowerCase()} at ${tileName(t)}` }; }
       case 'contract':
@@ -909,7 +955,7 @@
     while (log.children.length > UI_CFG.logLines) log.removeChild(log.firstChild);
   }
   const fxApi = {
-    tileEl: id => tileEls[id], labelEl: id => lblEls[id], point: id => screenPoint(id), mapToScreen, board,
+    tileEl: id => tileEls[id], labelEl: id => lblEls[id], point: id => screenPoint(id), mapToScreen, board, swingIntent,
     get state() { return S; }, get fast() { return fast || spaceHeld || rush; }, evById: id => evById(id),
   };
 
@@ -1247,8 +1293,7 @@
     const whyTxt = ({ points: `Most ★ after ${S.cfg.eras.count} eras.`, 'owns the city': `Owned ${Math.round(S.cfg.victory.dominance * 100)}% of the city: instant win.`, 'last boss standing': 'Last boss standing.' }[S.winReason] || S.winReason || '');
     const reason = !p.alive ? `You lost your last block on night ${p.eliminatedNight}.` : whyTxt;
     const place = 1 + S.players.filter(q => q.id !== HUMAN && q.points > p.points).length;
-    const nights = Math.min(S.night, Engine.maxNights(S));
-    const result = `TURF · city ${S.seed} · ${p.alive ? `${ordinal(place)} of ${S.players.length}` : `out on night ${p.eliminatedNight}`} · ${p.points}★ · ${nights} nights`;
+    const result = `TURF · city ${S.seed} · ${p.alive ? ordinal(place) : `out on night ${p.eliminatedNight}`} · ${p.points}★ · called ${st.calledIt || 0} · tipped ${st.tipOffs || 0}`;
     if (S.seed === todaySeed() && p.alive) saveBest(place, p.points);
     lastResult = result + '\n' + cityLink(S.seed);
     const extra = { head: '<th>Blocks</th><th>HQs taken</th><th>📜</th>', row: q => `<td>${Engine.owned(S, q.id).length}</td><td>${S.stats[q.id].hqTaken || 0}</td><td>${S.stats[q.id].contracts || 0}</td>` };

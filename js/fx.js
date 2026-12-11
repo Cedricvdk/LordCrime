@@ -84,6 +84,20 @@
       voice({ f: 1568, type: 'triangle', dur: 0.4, vol: 0.16, delay: 0.14, k });
       voice({ f: 2349, type: 'triangle', dur: 0.3, vol: 0.08, delay: 0.14, k });
     },
+    // tip-off: a few typewriter keys, the carriage return and its bell (WO-20261211-1005-4)
+    typewriter: k => {
+      [0, 0.07, 0.12, 0.2, 0.26].forEach((d, i) => {
+        voice({ noise: 1, filter: 2600 + i * 180, q: 2.2, dur: 0.03, vol: 0.55, delay: d, k });
+        voice({ f: 180, to: 90, dur: 0.035, vol: 0.35, delay: d, k });
+      });
+      voice({ noise: 1, filter: 900, fto: 2200, q: 0.9, dur: 0.14, vol: 0.35, delay: 0.34, k }); // carriage slides
+      voice({ f: 2637, type: 'triangle', dur: 0.5, vol: 0.2, delay: 0.47, k });
+      voice({ f: 3951, type: 'sine', dur: 0.3, vol: 0.06, delay: 0.47, k });
+    },
+    // SCARED OFF: a muted horn that falls away, the sound of somebody thinking better of it
+    backoff: k => {
+      [[392, 370], [330, 311], [262, 196]].forEach(([f, to], i) => voice({ f, to, type: 'sawtooth', filter: 1300, ft: 'lowpass', fto: 500, dur: i === 2 ? 0.55 : 0.16, vol: 0.2, attack: 0.02, delay: i * 0.17, k }));
+    },
     win:  k => [262, 330, 392, 523].forEach((f, i) => voice({ f, type: 'triangle', dur: 0.35, vol: 0.3, delay: i * 0.11, k })),
     lose: k => voice({ f: 196, to: 82, type: 'sawtooth', filter: 600, ft: 'lowpass', dur: 0.9, vol: 0.25, k }),
   };
@@ -287,25 +301,37 @@
     if (!quiet && !ui.fast) sfx('stinger', 0.35);
   }
 
-  // ---- "CALLED IT": a rival's announced strike on you failed (WO-20261211-0907-3)
-  function calledIt(ui, ev) {
-    const s = ui.state, el = ui.tileEl(ev.tile); if (!el) return;
-    const c = center(el), p = s.players[ev.pid], t = s.tiles[ev.tile];
-    const x = Math.max(110, Math.min(innerWidth - 110, c.x)), y = Math.max(60, Math.min(innerHeight - 60, c.y - c.w * 0.3));
-    const box = layer('fx-stamp', { left: x + 'px', top: y + 'px' });
-    box.style.setProperty('--pc', p.color);
-    box.innerHTML = `<div class="kick">THE NIGHT EDITION</div><b>CALLED IT</b><div class="by"><i></i>${p.name} turned back${t && (t.name || s.cfg.tiles[t.type]) ? ` at ${t.name || 'the ' + s.cfg.tiles[t.type].label}` : ''}</div>`;
+  // ---- newsprint stamps over a block: CALLED IT (WO-20261211-0907-3), SCARED OFF and TIPPED (WO-20261211-1005-4)
+  const blockName = (s, t) => t && (t.name || (s.cfg.tiles[t.type] && 'the ' + s.cfg.tiles[t.type].label)) || 'the block';
+  function newsStamp(ui, tile, color, title, by, o) {
+    o = o || {};
+    const el = ui.tileEl(tile); if (!el) return;
+    const c = ui.point ? ui.point(tile) : center(el);
+    const x = Math.max(110, Math.min(innerWidth - 110, c.x)), y = Math.max(60, Math.min(innerHeight - 60, c.y + c.w * (o.small ? 0.55 : -0.3)));
+    const box = layer('fx-stamp' + (o.cls ? ' ' + o.cls : ''), { left: x + 'px', top: y + 'px' });
+    box.style.setProperty('--pc', color);
+    box.innerHTML = (o.small ? '' : '<div class="kick">THE NIGHT EDITION</div>') + `<b>${title}</b>` + (by ? `<div class="by"><i></i>${by}</div>` : '');
     inView(box);
-    const delay = ui.fast ? 100 : 520, ms = ui.fast ? 1700 : 2600, R = 'translate(-50%,-50%) rotate(-7deg)';
+    const delay = o.delay != null ? o.delay : ui.fast ? 100 : 520, ms = o.ms || (ui.fast ? 1700 : 2600), rot = o.rot || -7, R = `translate(-50%,-50%) rotate(${rot}deg)`;
     kill(box, anim(box, reduced() ? [{ opacity: 0, transform: R }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.85 }, { opacity: 0, transform: R }] : [
-      { opacity: 0, transform: 'translate(-50%,-50%) rotate(-16deg) scale(2.6)' },
-      { opacity: 1, transform: 'translate(-50%,-50%) rotate(-6deg) scale(.94)', offset: 0.09 },
-      { opacity: 1, transform: 'translate(-50%,-50%) rotate(-7deg) scale(1.03)', offset: 0.14 },
+      { opacity: 0, transform: `translate(-50%,-50%) rotate(${rot - 9}deg) scale(2.6)` },
+      { opacity: 1, transform: `translate(-50%,-50%) rotate(${rot + 1}deg) scale(.94)`, offset: 0.09 },
+      { opacity: 1, transform: `translate(-50%,-50%) rotate(${rot}deg) scale(1.03)`, offset: 0.14 },
       { opacity: 1, transform: R, offset: 0.2 },
       { opacity: 1, transform: R, offset: 0.86 },
-      { opacity: 0, transform: 'translate(-50%,-62%) rotate(-7deg) scale(.96)' },
+      { opacity: 0, transform: `translate(-50%,-62%) rotate(${rot}deg) scale(.96)` },
     ], { duration: ms, delay, easing: 'ease-out' }));
-    setTimeout(() => { sfx('stamp'); if (!reduced()) pulse(el, 'fx-pop', 400); }, delay + ms * 0.08);
+    setTimeout(() => { sfx('stamp', o.small ? 0.6 : 1); if (o.sting) setTimeout(() => sfx(o.sting), 160); if (!reduced()) pulse(el, 'fx-pop', 400); }, delay + ms * 0.08);
+  }
+  // a rival's announced strike on you failed
+  function calledIt(ui, ev) {
+    const s = ui.state, p = s.players[ev.pid];
+    newsStamp(ui, ev.tile, p.color, 'CALLED IT', `${p.name} turned back at ${blockName(s, s.tiles[ev.tile])}`);
+  }
+  // a rival named your block and then never came
+  function scaredOff(ui, ev) {
+    const s = ui.state, p = s.players[ev.pid];
+    newsStamp(ui, ev.tile, p.color, 'SCARED OFF', `${p.name} backed off ${blockName(s, s.tiles[ev.tile])}`, { cls: 'scared', rot: 5, sting: 'backoff' });
   }
 
   // ------------------------------------------------------------- handlers
@@ -392,8 +418,29 @@
       pulse(el, 'fx-pop', 500);
       if (mine) sfx('coin');
     },
+    // tip-off: the arrow swings from your block to the new mark (ui.js draws it), a typewriter, TIPPED on the pin
+    intent(ev, ui) {
+      if (!ev.tipped || ev.by !== HUMAN) return;
+      const ms = ui.fast ? 250 : 520;
+      if (ui.swingIntent) ui.swingIntent(ev.pid, ev.from, ms);
+      sfx('typewriter');
+      newsStamp(ui, ev.tile, ui.state.players[HUMAN].color, 'TIPPED', '', { cls: 'small', small: true, delay: ms, ms: 2200, rot: -12 });
+    },
     intentResult(ev, ui) {
-      if (ev.status === 'failed' && ev.defender === HUMAN && ev.pid !== HUMAN) calledIt(ui, ev);
+      if (ev.pid === HUMAN) return;
+      if (ev.status === 'failed' && ev.defender === HUMAN) calledIt(ui, ev);
+      else if (ev.status === 'dropped' && ev.defender === HUMAN) scaredOff(ui, ev);
+      else if (ev.status === 'done' && ev.tippedBy === HUMAN && ev.defender !== HUMAN) {
+        // your tip landed on another boss: the block flashes in YOUR colour for a beat (the capture wipe runs first)
+        const el = ui.tileEl(ev.tile), me = ui.state.players[HUMAN].color, d = ui.fast ? 120 : 650;
+        if (!el) return;
+        el.style.setProperty('--tc', me);
+        setTimeout(() => {
+          pulse(el, 'fx-tipflash', 1000);
+          floater(el, '📞 TIP PAID OFF', me, { big: !ui.fast, rise: 40, ms: 1500 });
+          sfx('clink'); sfx('coin');
+        }, d);
+      }
     },
     era(ev, ui) {
       // the era card (ui.js) carries this moment; a banner on top of it was one overlay too many
