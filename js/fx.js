@@ -12,7 +12,7 @@
 (function (root) {
   'use strict';
   const HUMAN = 0;
-  const NEUTRAL = { shop: '#29303f', club: '#2b2638', casino: '#45361a', docks: '#1a3238', precinct: '#1d2550', bridge: '#3d362d', _: '#222937' }; // style.css neutral fills
+  const NEUTRAL = { shop: '#29303f', club: '#2b2638', casino: '#45361a', docks: '#1a3238', bridge: '#3d362d', _: '#222937' }; // style.css neutral fills
   let lastHQHit = -1; // tile of the last HQ capture (hqFall follows it)
   const reduced = () => root.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const $ = id => document.getElementById(id);

@@ -40,12 +40,6 @@
   80% { transform: translate(-1px, 0); }
 }
 
-/* heat meter */
-#heatMeter.fx-heatup { animation: fxHeatUp .5s ease-out; }
-@keyframes fxHeatUp { 30% { filter: brightness(1.6); transform: scale(1.08); } }
-#heatMeter.fx-cool { animation: fxCool .7s ease-out; }
-@keyframes fxCool { 0% { filter: hue-rotate(170deg) brightness(1.5); box-shadow: 0 0 12px #6ec9ff; } 100% { filter: none; box-shadow: none; } }
-
 /* banner ("YOUR NIGHT", "MAMA ROSA'S HQ FALLS", "RAID") */
 .fx-banner { position: absolute; z-index: 16; left: 0; right: 0; top: 44%; pointer-events: none; text-align: center; padding: 8px 0; opacity: 0;
   font-weight: 900; font-style: italic; letter-spacing: 4px; font-size: clamp(18px, 2.2vw, 30px); color: #fff; white-space: nowrap; overflow: hidden;

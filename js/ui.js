@@ -67,7 +67,8 @@
   let undoStack = [];          // snapshots of this night's human actions; cleared by any fight (no re-rolls)
   let nightRecap = null;       // what rivals did while you slept
   const onRoll = new Map();    // tileId -> pid: crews that won big and stay fresh ("on a roll")
-  let svg = null;
+  let svg = null, mapG = null, rotated = null; // rotated: map turned 90° for portrait phones (see fitBoard)
+  const upEls = []; // labels kept upright when the map turns
   const tileEls = [], lblEls = [], olEls = [], ol2Els = [], anchors = [];
 
   // ---------- helpers ----------
@@ -259,19 +260,20 @@
     tileEls.length = lblEls.length = olEls.length = ol2Els.length = anchors.length = 0;
     const { cols: C, rows: R, cell } = S.map;
     seedWarp();
-    svg = mk('svg', { id: 'city', viewBox: `-0.6 -0.6 ${C + 1.2} ${R + 1.2}`, preserveAspectRatio: 'xMidYMid meet' }, board);
-    $('boardWrap').style.setProperty('--map-ar', `${C + 1.2} / ${R + 1.2}`); // phone layout sizes the map box from this
+    svg = mk('svg', { id: 'city', preserveAspectRatio: 'xMidYMid meet' }, board);
     buildDefs(mk('defs', null, svg));
-    mk('rect', { class: 'asphalt', x: -0.6, y: -0.6, width: C + 1.2, height: R + 1.2, rx: 0.5 }, svg);
+    // everything drawn in map coordinates goes into mapG: orient() rotates this one group on portrait phones
+    mapG = mk('g', { class: 'map' }, svg); upEls.length = 0; rotated = null;
+    mk('rect', { class: 'asphalt', x: -0.6, y: -0.6, width: C + 1.2, height: R + 1.2, rx: 0.5 }, mapG);
     // water
     const water = []; cell.forEach((v, i) => { if (v === -1) water.push(i); });
-    const gW = mk('g', { class: 'water' }, svg);
+    const gW = mk('g', { class: 'water' }, mapG);
     const wd = water.map(sq).join('');
     mk('path', { d: wd, class: 'river' }, gW);
     mk('path', { d: wd, class: 'waves' }, gW);
     mk('path', { d: edgesOf(water, i => cell[i] === -1), class: 'bank' }, gW);
     // district fills (click targets)
-    const gT = mk('g', { class: 'tiles' }, svg);
+    const gT = mk('g', { class: 'tiles' }, mapG);
     S.tiles.forEach(t => {
       const g = mk('g', { class: 'tile', 'data-id': t.id }, gT);
       const d = t.cells.map(sq).join('');
@@ -289,11 +291,11 @@
       if (y + 1 < R) { const b = cell[(y + 1) * C1 + x]; if (a !== b && (a >= 0 || b >= 0)) sd += seg(x, y + 1, x + 1, y + 1); }
       if (a >= 0) { if (x === 0) sd += seg(0, y, 0, y + 1); if (x === C1 - 1) sd += seg(C1, y, C1, y + 1); if (y === 0) sd += seg(x, 0, x + 1, 0); if (y === R - 1) sd += seg(x, R, x + 1, R); }
     }
-    const gS = mk('g', { class: 'streets' }, svg);
+    const gS = mk('g', { class: 'streets' }, mapG);
     mk('path', { d: sd, class: 'street' }, gS);
     mk('path', { d: sd, class: 'marking' }, gS);
     // outlines (status + interaction) and labels
-    const gO = mk('g', { class: 'outlines' }, svg), gL = mk('g', { class: 'labels' }, svg);
+    const gO = mk('g', { class: 'outlines' }, mapG), gL = mk('g', { class: 'labels' }, mapG);
     S.tiles.forEach(t => {
       const own = new Set(t.cells), e = edgesOf(t.cells, i => own.has(i));
       ol2Els[t.id] = mk('path', { d: e, class: 'ol2' }, gO);
@@ -308,12 +310,12 @@
       [ax, ay] = warp(ax, ay);
       anchors[t.id] = { x: ax, y: ay };
       const k = t.type === 'park' ? 1 : t.cells.length >= 4 ? 1.35 : t.cells.length >= 3 ? 1.2 : 1; // bigger labels where there is room
-      const L = mk('g', { class: 'lbl', transform: `translate(${ax.toFixed(2)} ${ay.toFixed(2)}) scale(${k})` }, gL);
-      if (t.type === 'park') {
-        L.setAttribute('class', 'lbl park');
-        t.cells.forEach(i => { const [wx, wy] = warp(i % C + 0.5, ((i / C) | 0) + 0.5); mk('text', { x: (wx - ax).toFixed(2), y: (wy + 0.18 - ay).toFixed(2), class: 'tree' }, L).textContent = '🌳'; });
+      if (t.type === 'park') { // each tree stands upright on its own cell
+        const L = mk('g', { class: 'lbl park' }, gL);
+        t.cells.forEach(i => { const [wx, wy] = warp(i % C + 0.5, ((i / C) | 0) + 0.5); upright(mk('text', { y: 0.18, class: 'tree' }, L), wx, wy); });
         lblEls[t.id] = L; L.q = null; return;
       }
+      const L = upright(mk('g', { class: 'lbl' }, gL), ax, ay, k);
       const top = mk('text', { y: -0.2, class: 'top' }, L);
       L.q = {
         glyph: mk('tspan', { class: 'gl' }, top), pips: mk('tspan', { class: 'pp', dx: 0.04 }, top),
@@ -332,19 +334,49 @@
     S.tiles.forEach(t => { tileEls[t.id]._anchor = () => screenPoint(t.id); });
     fitBoard();
   }
+  // map coordinates (x, y) -> page pixels; follows the portrait rotation because it reads mapG's own CTM
+  function mapToScreen(x, y) {
+    const m = mapG && mapG.getScreenCTM(); if (!m) return null;
+    return { x: m.a * x + m.c * y + m.e, y: m.b * x + m.d * y + m.f, w: Math.hypot(m.a, m.b) };
+  }
   function screenPoint(id) {
-    const a = anchors[id], m = svg && svg.getScreenCTM();
-    if (!a || !m) { const r = tileEls[id].getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width }; }
-    return { x: m.a * a.x + m.e, y: m.d * a.y + m.f, w: m.a };
+    const a = anchors[id], p = a && mapToScreen(a.x, a.y);
+    if (!p) { const r = tileEls[id].getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width }; }
+    return p;
   }
   const setText = (el, v) => { v = String(v); if (el.textContent !== v) el.textContent = v; };
   const setCls = (el, c) => { if (el.getAttribute('class') !== c) el.setAttribute('class', c); };
-  function fitBoard() { /* the SVG scales itself (viewBox + meet); nothing else to do */ }
+  // ---- portrait phones: the map is turned 90° so the city fills a tall screen (WO-20261211-0907-4).
+  // The ONLY place the rotation lives: svg viewBox + one transform on mapG, plus upright() for text.
+  // Draw map things into mapG (TurfUI.mapLayer) in plain map coordinates and they rotate for free;
+  // wrap text/emoji with upright(el, x, y, k) so it stays readable; use TurfUI.point / mapToScreen for page pixels.
+  const ROT_MQ = window.matchMedia ? matchMedia('(max-width: 700px) and (orientation: portrait)') : null;
+  function upright(el, x, y, k) {
+    const u = { el, x, y, k: k || 1 };
+    if (upEls.length > 400) { const live = upEls.filter(v => v.el.isConnected); upEls.length = 0; upEls.push(...live); } // drop removed labels
+    upEls.push(u); el._up = u; placeUp(u); return el;
+  }
+  function placeUp(u) {
+    u.el.setAttribute('transform', `translate(${u.x.toFixed(2)} ${u.y.toFixed(2)})${rotated ? ' rotate(-90)' : ''}${u.k !== 1 ? ` scale(${u.k})` : ''}`);
+  }
+  function fitBoard() { // cheap: only touches the DOM when the orientation flips
+    if (!svg) return;
+    const C = S.map.cols, R = S.map.rows, rot = !!(ROT_MQ && ROT_MQ.matches) && C > R;
+    if (rot === rotated) return;
+    rotated = rot;
+    const w = (rot ? R : C) + 1.2, h = (rot ? C : R) + 1.2;
+    svg.setAttribute('viewBox', `-0.6 -0.6 ${w} ${h}`);
+    if (rot) mapG.setAttribute('transform', `translate(${R} 0) rotate(90)`); else mapG.removeAttribute('transform'); // (x,y) -> (R - y, x)
+    document.body.classList.toggle('map-rot', rot);
+    $('boardWrap').style.setProperty('--map-ar', `${w} / ${h}`);
+    upEls.forEach(placeUp);
+  }
 
   // ---------- render ----------
   function render() {
     document.body.classList.toggle('hide-build', !!S && S.night < 2);
     if (!S) return;
+    fitBoard();
     renderBoard(); renderTop(); renderNews(); renderTurf(); renderRivals(); renderPanel(); renderTip(); renderHint();
   }
 
@@ -697,7 +729,7 @@
     while (log.children.length > UI_CFG.logLines) log.removeChild(log.firstChild);
   }
   const fxApi = {
-    tileEl: id => tileEls[id], labelEl: id => lblEls[id], point: id => screenPoint(id), board,
+    tileEl: id => tileEls[id], labelEl: id => lblEls[id], point: id => screenPoint(id), mapToScreen, board,
     get state() { return S; }, get fast() { return fast || spaceHeld; }, evById: id => evById(id),
   };
 
@@ -1039,7 +1071,8 @@
   }
 
   // debug hook for the console / tests
-  window.TurfUI = { get state() { return S; }, get sel() { return sel; }, get myTurn() { return myTurn(); }, get aiBusy() { return aiBusy; }, moveButton: 'right', newGame, get result() { return lastResult; }, render, UI_CFG, tileEl: id => tileEls[id], point: id => screenPoint(id) };
+  window.TurfUI = { get state() { return S; }, get sel() { return sel; }, get myTurn() { return myTurn(); }, get aiBusy() { return aiBusy; }, moveButton: 'right', newGame, get result() { return lastResult; }, render, UI_CFG, tileEl: id => tileEls[id], point: id => screenPoint(id),
+    get mapLayer() { return mapG; }, get rotated() { return !!rotated; }, mapToScreen, upright };
 
   // boot: show a city behind the start card
   S = Engine.newGame(CONFIG, URL_SEED != null ? URL_SEED : todaySeed()); S.difficulty = difficulty; buildBoard(); renderLegend(); Engine.drainEvents(S); render();

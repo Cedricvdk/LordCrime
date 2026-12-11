@@ -30,9 +30,9 @@ const OUT = path.resolve(arg('out', '/tmp/turf-playtest'));
 const NIGHTS = +arg('nights', 6), SEED = arg('seed', '42'), DIFF = arg('diff', null); // no --diff: keep what the start card preselects (Easy on a first game)
 const W = +arg('w', 1366), H = +arg('h', 768), TOUCH = !!arg('touch', false);
 const PROFILES = {
-  grabber: { minWin: 0.55, bribeAt: 6, hireBig: 20, hireMin: 8, build: null },
-  newbie:  { minWin: 0.80, bribeAt: 99, hireBig: 999, hireMin: 10, build: null },
-  builder: { minWin: 0.65, bribeAt: 4, hireBig: 30, hireMin: 14, build: ['k'] },
+  grabber: { minWin: 0.55, hireBig: 20, hireMin: 8, build: null },
+  newbie:  { minWin: 0.80, hireBig: 999, hireMin: 10, build: null },
+  builder: { minWin: 0.65, hireBig: 30, hireMin: 14, build: ['k'] },
 };
 const PROF_NAME = arg('profile', 'grabber'), PROF = PROFILES[PROF_NAME] || PROFILES.grabber;
 const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html') + '?seed=' + SEED; // the start card's main button plays ?seed=
@@ -63,7 +63,6 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html') + '?seed='
   const press = sel => TOUCH ? tapSel(sel) : page.click(sel);
   const hire = big => TOUCH ? tapSel(big ? '#hire5' : '#hire1') : page.keyboard.press(big ? 'Shift+R' : 'r');
   const build = kind => TOUCH ? tapSel(`#bizRow [data-kind="${kind === 'k' ? 'racket' : kind}"]`) : page.keyboard.press(kind);
-  const bribe = () => TOUCH ? tapSel('#bribeBtn') : page.keyboard.press('b');
   const endNight = () => TOUCH ? tapSel('#endBtn') : page.keyboard.press('Space');
   const deselect = async () => {
     if (!TOUCH) return page.keyboard.press('Escape');
@@ -81,6 +80,7 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html') + '?seed='
   await press('#ovGo');
   await page.waitForTimeout(600);
   await shot('night1', 'first look at the board, nothing selected');
+  log.svgBox = await page.evaluate(() => { const r = document.getElementById('city').getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), rotated: !!TurfUI.rotated }; });
 
   const moveBtn = await page.evaluate(() => (window.TurfUI && TurfUI.moveButton) || 'left');
   let armed = -1; // touch: the target the bot already tapped once
@@ -111,7 +111,7 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html') + '?seed='
   });
   const snapshot = () => page.evaluate(() => {
     const S = TurfUI.state, p = S.players[0];
-    return { night: S.night, cash: p.cash, heat: p.heat, blocks: Engine.owned(S, 0).length, points: p.points, event: S.event, nextEvent: S.nextEvent, over: S.over,
+    return { night: S.night, cash: p.cash, blocks: Engine.owned(S, 0).length, points: p.points, event: S.event, nextEvent: S.nextEvent, over: S.over,
       rivals: S.players.slice(1).map(q => ({ name: q.name, blocks: Engine.owned(S, q.id).length, points: q.points })) };
   });
 
@@ -128,9 +128,7 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html') + '?seed='
     if (await overlayOpen()) { await shot('overlay-n' + night, 'a card popped up'); await press('#ovGo'); await page.waitForTimeout(300); }
     if (arg('every', false)) await shot('start-n' + night, 'start of night ' + night);
     const acts = [];
-    // the bot bribes when the raid chance is scary, like a careful player
     const st0 = await snapshot();
-    if (st0.heat >= PROF.bribeAt && st0.cash >= 5) { await bribe(); acts.push('bribe'); }
     // builder: put a business on an interior block (no enemy next door)
     if (PROF.build) {
       const inner = await page.evaluate(() => {
@@ -146,7 +144,7 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html') + '?seed='
         await deselect();
       }
     }
-    // hire with spare cash on the frontline block facing the softest target (keep $5 for a bribe)
+    // hire with spare cash on the frontline block facing the softest target
     const front = await page.evaluate(() => {
       const S = TurfUI.state; let best = null;
       Engine.owned(S, 0).forEach(t => Engine.neighbors(S, t.id).forEach(to => {
@@ -193,6 +191,7 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html') + '?seed='
   await shot('final', 'where the game stands at the end of the run');
   fs.writeFileSync(path.join(OUT, 'log.json'), JSON.stringify(log, null, 2));
   console.log(`playtest: ${log.nights.length} nights, ${log.shots.length} screenshots, ${log.errors.length} console errors -> ${OUT}`);
+  console.log(`map: ${log.svgBox.w}x${log.svgBox.h}${log.svgBox.rotated ? ' (rotated)' : ''}, blocks by night: ${log.nights.map(x => x.blocks).join(' ')}`);
   if (log.errors.length) console.log('errors:', log.errors.slice(0, 5));
   await browser.close();
 })().catch(e => { console.error(e); process.exit(1); });

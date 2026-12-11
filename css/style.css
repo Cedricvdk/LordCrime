@@ -342,6 +342,9 @@ body.hide-build #bizRow { display: none; }
   #boardWrap { order: 3; flex: none; margin: 6px 4px 0; aspect-ratio: var(--map-ar, 27.2 / 19.2); max-height: 62vh; }
   #hint, #hint.coach { order: 4; height: auto; min-height: 30px; white-space: normal; text-align: center; padding: 4px 10px; font-size: 14px; line-height: 1.3; flex-wrap: wrap; }
   #hint .skipTips { margin-left: 8px; padding: 4px; }
+  /* portrait: the map is turned 90° (ui.js fitBoard) and takes every pixel the strips below leave over */
+  body.map-rot #boardWrap { flex: 1 1 auto; aspect-ratio: auto; max-height: none; min-height: 200px; }
+  body.map-rot #side { flex: none; max-height: 45vh; }
   #side { order: 5; width: auto; flex: 1; min-height: 0; overflow-y: auto; padding: 4px 6px 8px; gap: 6px; }
   #legend { display: none; }
   /* the paper: a one-line ticker, tap to open */
