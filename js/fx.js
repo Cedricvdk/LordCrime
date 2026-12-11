@@ -294,7 +294,7 @@
     const x = Math.max(110, Math.min(innerWidth - 110, c.x)), y = Math.max(60, Math.min(innerHeight - 60, c.y - c.w * 0.3));
     const box = layer('fx-stamp', { left: x + 'px', top: y + 'px' });
     box.style.setProperty('--pc', p.color);
-    box.innerHTML = `<div class="kick">THE NIGHT EDITION</div><b>CALLED IT</b><div class="by"><i></i>${p.name} turned back${t && s.cfg.tiles[t.type] ? ` at the ${s.cfg.tiles[t.type].label}` : ''}</div>`;
+    box.innerHTML = `<div class="kick">THE NIGHT EDITION</div><b>CALLED IT</b><div class="by"><i></i>${p.name} turned back${t && (t.name || s.cfg.tiles[t.type]) ? ` at ${t.name || 'the ' + s.cfg.tiles[t.type].label}` : ''}</div>`;
     inView(box);
     const delay = ui.fast ? 100 : 520, ms = ui.fast ? 1700 : 2600, R = 'translate(-50%,-50%) rotate(-7deg)';
     kill(box, anim(box, reduced() ? [{ opacity: 0, transform: R }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.85 }, { opacity: 0, transform: R }] : [

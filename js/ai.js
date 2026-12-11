@@ -151,7 +151,21 @@
     }
     return best;
   }
-  function pickIntent(s, pid) {
+  // opts (WO-20261211-1005-1): {onlyOwners:[pids]} keep only blocks those bosses own; {exclude: pid} drop that
+  // owner's blocks; {tip:true} a tip-off re-pick: no Easy human filter, no race bonus, and hash noise instead of
+  // s.rand (the tip-off must not move the game's RNG, so an undo + re-tip lands on the same block).
+  const isHumanSeat = (s, o) => o >= 0 && !PERSONALITIES[s.players[o].ai];   // the player (sim: 'dumb' / null seats)
+  function topRival(s, pid) {                       // Engine.leader's order (points, blocks, income) without pid
+    let best = -1, key = null;
+    for (const p of s.players) {
+      if (!p.alive || p.id === pid) continue;
+      const k = [p.points, Engine.owned(s, p.id).length, Engine.incomeOf(s, p.id).net];
+      if (!key || k[0] > key[0] || (k[0] === key[0] && (k[1] > key[1] || (k[1] === key[1] && k[2] > key[2])))) { best = p.id; key = k; }
+    }
+    return best;
+  }
+  function pickIntent(s, pid, opts) {
+    opts = opts || {};
     const C = s.cfg.intents || {}, pl = s.players[pid];
     if (!pl.alive || !PERSONALITIES[pl.ai]) return null;   // humans and sim-only policies announce nothing
     const P = settings(s, pid), mine = Engine.owned(s, pid);
@@ -159,21 +173,30 @@
     const me = pl, ctx = { me, mine, conn: Engine.connectedSet(s, pid), hqDist: Engine.distances(s, me.hq) };
     const lead = Engine.leader(s);
     ctx.lead = lead >= 0 && lead !== pid ? lead : -1;
+    const T = Object.assign({ rival: 2.2, hq: 2.5, leader: 1.6, top: false, pickP: C.pickP || 0, income: 1, near: 2, threat: 2.2, lineNear: 0, line: 1 },
+      (C.tells || {})[pl.ai]);
+    if (T.top) ctx.lead = topRival(s, pid);         // Rosa: "the leader" is the strongest OTHER boss, even when she leads
     let cands = [];
     for (const t of mine) for (const n of Engine.neighbors(s, t.id)) {
       const d = s.tiles[n];
       if (d.owner !== pid && Engine.passable(s, d) && !cands.includes(n)) cands.push(n);
     }
+    if (opts.onlyOwners) cands = cands.filter(X => opts.onlyOwners.includes(s.tiles[X].owner));
+    if (opts.exclude != null) cands = cands.filter(X => s.tiles[X].owner !== opts.exclude);
     if (!cands.length) return null;
     cands.sort((a, b) => a - b);                    // stable order -> same RNG draws everywhere
+    const rand = opts.tip ? (() => { let k = 0; return () => hash01(s.seed, s.night, pid, 7177, k++); })() : s.rand;
     // Easy: a rival that borders the human names one of the human's blocks often enough to learn from.
     const human = id => { const o = s.tiles[id].owner; return o >= 0 && !s.players[o].ai; };
-    if ((pl.difficulty || s.difficulty) === 'easy' && cands.some(human) && s.rand() < (C.humanShareEasy || 0)) cands = cands.filter(human);
+    if (!opts.tip && (pl.difficulty || s.difficulty) === 'easy' && cands.some(human) && s.rand() < (C.humanShareEasy || 0)) cands = cands.filter(human);
+    // early race (WO-20261211-1005-3): an open block that borders this rival AND the player
+    const race = !opts.tip && s.night <= (C.raceNights || 0) && C.raceBonus > 1
+      ? X => s.tiles[X].owner < 0 && Engine.neighbors(s, X).some(n => isHumanSeat(s, s.tiles[n].owner)) : () => false;
     const cash = me.cash + Engine.incomeOf(s, pid).net;   // roughly what it will have on its turn
     // a public promise it can't keep is no tell: prefer blocks it can hit at decent odds tonight
     const feasOf = {};
     for (const X of cands) feasOf[X] = bestOdds(s, pid, X, cash);
-    const doable = cands.filter(X => feasOf[X] >= (C.pickP || 0));
+    const doable = cands.filter(X => feasOf[X] >= (s.tiles[X].owner >= 0 ? T.pickP : C.pickP || 0));
     if (doable.length) cands = doable;
     let best = null;
     for (const X of cands) {
@@ -181,17 +204,19 @@
       const value = Math.max(1, tileValue(s, pid, X, P, ctx));
       let score = value, reason = d.owner >= 0 ? 'hit' : 'grab';
       if (pl.ai === 'aggressive') {
-        if (d.owner >= 0) score *= 2.2;
-        if (hq) { score *= 2.5; reason = 'hq'; } else if (d.owner >= 0 && d.owner === ctx.lead) { score *= 1.6; reason = 'leader'; }
+        if (d.owner >= 0) score *= T.rival;
+        if (hq) { score *= T.hq; reason = 'hq'; } else if (d.owner >= 0 && d.owner === ctx.lead) { score *= T.leader; reason = 'leader'; }
       } else if (pl.ai === 'greedy') {
         score = value * 0.3 + (inc + (d.biz === 'racket' ? 4 : 0)) * 8;
-        if (inc >= 3 || d.biz === 'racket') reason = 'income';
+        if (inc >= 3 || d.biz === 'racket') { score *= T.income; reason = 'income'; }
       } else if (pl.ai === 'cautious') {
         if (X === s.contract) { score += 200; reason = 'contract'; }
-        else if (d.owner >= 0 && ctx.hqDist[X] <= 2) { score *= 2.2; reason = 'threat'; }
+        else if (d.owner >= 0 && ctx.hqDist[X] <= T.near) { score *= T.threat; reason = 'threat'; }
+        else if (d.owner < 0 && ctx.hqDist[X] <= T.lineNear && rivalNear(s, pid, X)) { score *= T.line; reason = 'threat'; } // draws a line
       }
+      if (race(X)) score *= C.raceBonus;
       const feas = feasOf[X];
-      score *= (0.25 + feas) * (0.8 + 0.4 * s.rand());
+      score *= (0.25 + feas) * (0.8 + 0.4 * rand());
       if (!best || score > best.score) best = { score, tile: X, reason };
     }
     return best && { tile: best.tile, reason: best.reason };
@@ -235,6 +260,7 @@
     let best = null;
     for (const X of targets) {
       if (P.D.skip && hash01(s.seed, s.night, pid, X, ctx.step) < P.D.skip) continue;
+      if (s.tiles[X].owner >= 0 && s.tiles[X].owner === ctx.spared) continue;   // tipped off: leaves the tipper alone tonight
       const d = s.tiles[X], bonus = Engine.defBonus(s, d);
       const value = tileValue(s, pid, X, P, ctx);
       const threat = threatOf(s, X, pid, false);
@@ -396,6 +422,9 @@
     const lead = Engine.leader(s);
     ctx.lead = lead !== pid && s.players[lead].points + Engine.owned(s, lead).length / 6 >= me.points + mine.length / 6 + 2 ? lead : -1;
     ctx.reserve = (Engine.eventById(s, s.nextEvent).attackBonus ? 6 : 0);
+    // WO-20261211-1005-1: a boss the paper tipped off chases the new target and leaves the tipper alone tonight
+    const myIt = s.intents && s.intents[pid];
+    ctx.spared = myIt && myIt.tipped && myIt.night === s.night ? myIt.tippedBy : -1;
     const spend = me.cash - ctx.reserve;
 
     // 1. HQ in danger -> guard it first.

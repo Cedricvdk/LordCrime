@@ -4,7 +4,7 @@
 //  which the UI / FX layer drains. Actions return {ok, reason?}.
 //
 //  The city is a graph of districts ("tiles") from js/citygen.js:
-//  tile = {id, cells, x, y, type, owner, goons, tired, biz}
+//  tile = {id, cells, x, y, type, name, owner, goons, tired, biz}
 //
 //  RIVAL INTENTS (WO-20261211-0907-1) — what the UI can read:
 //    s.intents = { [pid]: intent }  one entry per living AI boss (the human, ai:null, has none).
@@ -27,6 +27,24 @@
 //          'intentResult' {pid, tile, status:'done'|'failed'|'dropped', defender, attempts} when it resolves
 //          ('done' at the capture, 'failed' at the repel, 'dropped' at the end of the rival's turn). A 'failed' result with
 //          defender === 0 is "the human held" (fx: CALLED IT stamp).
+//
+//  TIP-OFF (WO-20261211-1005-1): once a night, pay CONFIG.intents.tipCost to turn a rival's open strike on one of
+//  YOUR blocks onto a block of ANOTHER boss that rival can reach (the AI picker re-picks among those; deterministic,
+//  it never draws from s.rand, so tip -> undo -> tip gives the same target and no dice move).
+//    Engine.tipOffOptions(s, pid) -> [{rival, tile, ok, cost, to?, reason?}]  one row per open strike on pid's blocks;
+//        ok:false rows carry the reason to grey the button out: 'already tipped tonight' | 'need $6' |
+//        'no other boss in reach' | 'not your turn'. ok:true rows carry `to`, the block it would swing to.
+//    Engine.tipOff(s, pid, rivalPid) -> {ok:true, tile, from, cost} | {ok:false, reason}
+//        Effects: cash -= cost, players[pid].tipNight = s.night, stats[pid].tipOffs++, and the intent is rewritten
+//        in place: {tile, kind, owner, reason, headline:'tipped', tipped:true, tippedBy:pid, from:<old tile>}.
+//        Event 'intent' {pid:rival, tile, kind, owner, reason, headline:'tipped', tipped:true, from, by:pid, cost, cash}.
+//    Undo: no dice are rolled. Snapshot/restore s.intents together with s.players and s.stats and it rolls back.
+//  'intentResult' also carries tipped / tippedBy (tip paid off: status 'done' with tippedBy === 0), and
+//  status 'dropped' with defender === 0 is "the rival backed off you" (SCARED OFF).
+//  stats[pid].calledIt counts strikes named at pid that failed or were dropped; stats[pid].tipOffs counts tip-offs.
+//  BLOCK NAMES (WO-20261211-1005-3): tile.name is the one display name ("the Velvet Room", "Pier 9"): unique per
+//  city, seeded, article included. The type label (cfg.tiles[type].label) is for tooltips.
+//
 //  The picker lives in js/ai.js (AI.pickIntent), registered here with Engine.setIntentPicker; it uses
 //  the game's seeded RNG (s.rand), so the same city + the same moves give the same intents for everyone.
 // =====================================================================
@@ -68,7 +86,48 @@
     const it = s.intents && s.intents[pid];
     if (!it || it.status !== 'open') return;
     it.status = status;
-    emit(s, 'intentResult', { pid, tile: it.tile, status, defender: s.tiles[it.tile].owner, attempts: it.attempts });
+    const defender = s.tiles[it.tile].owner;
+    if (defender >= 0 && defender === it.owner) s.stats[defender].calledIt++;   // the named boss held (failed or dropped)
+    emit(s, 'intentResult', { pid, tile: it.tile, status, defender, attempts: it.attempts, tipped: !!it.tipped, tippedBy: it.tipped ? it.tippedBy : -1 });
+  }
+
+  // ---------- tip-off (WO-20261211-1005-1; see the header) ----------
+  // Why pid can't tip rivalPid off right now (null = legal). Fills out.to with the block the rival would hit instead.
+  function tipOffCheck(s, pid, rivalPid, out) {
+    const C = s.cfg.intents || {}, p = s.players[pid], it = s.intents && s.intents[rivalPid];
+    if (s.over || pid !== s.current || !p || !p.alive) return 'not your turn';
+    if (!it || it.status !== 'open' || !s.players[rivalPid].alive) return 'no strike to turn';
+    if (s.tiles[it.tile].owner !== pid) return 'not aimed at you';
+    if (p.tipNight === s.night) return 'already tipped tonight';
+    const cost = C.tipCost == null ? 6 : C.tipCost;
+    if (p.cash < cost) return 'need $' + cost;
+    const others = s.players.filter(q => q.alive && q.id !== pid && q.id !== rivalPid).map(q => q.id);
+    const pick = others.length && INTENT_PICKER ? INTENT_PICKER(s, rivalPid, { onlyOwners: others, tip: true }) : null;
+    if (!pick || pick.tile == null || pick.tile < 0) return 'no other boss in reach';
+    if (out) { out.to = pick.tile; out.reason = pick.reason; out.cost = cost; }
+    return null;
+  }
+  // Every open rival strike on pid's blocks, legal or not, for the paper's buttons and the bots:
+  //   [{rival, tile, ok, reason?, cost, to?}]   reason: 'already tipped tonight' | 'need $6' | 'no other boss in reach' | ...
+  function tipOffOptions(s, pid) {
+    const C = s.cfg.intents || {}, cost = C.tipCost == null ? 6 : C.tipCost, out = [];
+    for (const k in (s.intents || {})) {
+      const it = s.intents[k];
+      if (it.status !== 'open' || !s.players[it.pid].alive || s.tiles[it.tile].owner !== pid) continue;
+      const o = {}, why = tipOffCheck(s, pid, it.pid, o);
+      out.push(why ? { rival: it.pid, tile: it.tile, ok: false, reason: why, cost } : { rival: it.pid, tile: it.tile, ok: true, cost, to: o.to });
+    }
+    return out.sort((a, b) => a.rival - b.rival);
+  }
+  function tipOff(s, pid, rivalPid) {
+    const o = {}, why = tipOffCheck(s, pid, rivalPid, o);
+    if (why) return { ok: false, reason: why };
+    const p = s.players[pid], it = s.intents[rivalPid], t = s.tiles[o.to], from = it.tile;
+    p.cash -= o.cost; p.tipNight = s.night; s.stats[pid].tipOffs++;
+    const kind = t.owner < 0 ? 'take' : isHQ(s, t) ? 'hitHQ' : 'hit';
+    Object.assign(it, { tile: t.id, kind, owner: t.owner, reason: o.reason || kind, headline: 'tipped', tipped: true, tippedBy: pid, from });
+    emit(s, 'intent', { pid: rivalPid, tile: t.id, kind, owner: t.owner, reason: it.reason, headline: 'tipped', tipped: true, from, by: pid, cost: o.cost, cash: p.cash });
+    return { ok: true, tile: t.id, from, cost: o.cost };
   }
 
   // ---------- game ----------
@@ -84,11 +143,13 @@
     const players = cfg.players.map((p, i) => ({
       id: i, name: p.name, color: p.color, ai: p.ai,
       cash: cfg.start.cash + ((cfg.start.seatCash || [])[i] || 0), alive: true, hq: city.hqs[i], points: 0,
-      eliminatedBy: -1, eliminatedNight: 0,
+      eliminatedBy: -1, eliminatedNight: 0, tipNight: 0,
     }));
     players.forEach(p => { const t = tiles[p.hq]; t.owner = p.id; t.goons = cfg.start.hqGoons; });
     // unused HQ slots (fewer than 4 players) become tenements
     city.hqs.slice(players.length).forEach(id => { tiles[id].type = 'tenement'; tiles[id].goons = cfg.tiles.tenement.locals; });
+    // unique block names (WO-20261211-1005-3) from their own seeded stream: the main RNG (dice, intents) is untouched
+    if (CityGen.nameDistricts) CityGen.nameDistricts(cfg, tiles, rng((seed ^ 0x6e616d65) >>> 0));
 
     const s = {
       cfg, seed, rand: r, tiles, players,
@@ -97,7 +158,7 @@
       night: 1, current: 0, over: false, winner: -1, winReason: '',
       era: 0, event: 'quiet', nextEvent: 'quiet', contract: -1, nextContract: -1, intents: {},
       events: [], stats: players.map(() => ({ hits: 0, taken: 0, recruited: 0, peakTiles: 1,
-        rolls: 0, upsets: 0, loots: 0, rackets: 0, builds: 0, hqTaken: 0, contracts: 0 })),
+        rolls: 0, upsets: 0, loots: 0, rackets: 0, builds: 0, hqTaken: 0, contracts: 0, tipOffs: 0, calledIt: 0 })),
     };
     if (opts && opts.difficulty) s.difficulty = opts.difficulty;
     drawNext(s);
@@ -383,7 +444,7 @@
       if (prevOwner >= 0) s.stats[pid].hits++;
       if (pv.winP < 0.5) s.stats[pid].upsets++;
       emit(s, 'capture', { pid, from: fromId, to: toId, n, prevOwner, survivors, kind: pv.kind, roll, momentum, loot, intent });
-      if (intent) { it.status = 'done'; emit(s, 'intentResult', { pid, tile: toId, status: 'done', defender: prevOwner, attempts: it.attempts }); }
+      if (intent) { it.status = 'done'; emit(s, 'intentResult', { pid, tile: toId, status: 'done', defender: prevOwner, attempts: it.attempts, tipped: !!it.tipped, tippedBy: it.tipped ? it.tippedBy : -1 }); }
       if (pv.kind === 'hitHQ') hqFalls(s, prevOwner, pid, toId);
       else if (prevOwner >= 0 && !owned(s, prevOwner).length) eliminate(s, prevOwner, pid);
     } else {
@@ -457,6 +518,7 @@
     curEvent, eventById, defBonus, recruitCostAt, isHQ,
     neighbors, owned, fresh, incomeOf, connectedSet, targetsFrom, distances,
     walkableCount, mostTurf, leader, eraStandings, eraOf, maxNights, passable, rng, setIntentPicker,
+    tipOff, tipOffOptions,
     drainEvents: s => s.events.splice(0, s.events.length),
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Engine;

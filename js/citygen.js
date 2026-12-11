@@ -5,6 +5,7 @@
 //
 //  Output: { cols, rows, cell: Int16Array (district id, -1 water),
 //            districts: [{id, cells, x, y, type}], adj: [[ids]], hqs: [4 ids] }
+//  CityGen.nameDistricts(cfg, districts, r) adds a unique d.name to each district (engine calls it).
 // =====================================================================
 (function (root) {
   const D4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -192,7 +193,34 @@
     return { cols: C, rows: R, cell, districts, adj, hqs, unfair };
   }
 
-  const CityGen = { generate };
+  // WO-20261211-1005-3: give every district a unique display name from cfg.names[type] (see js/config.js).
+  // r is a seeded RNG (js/engine.js passes one derived from the game seed, so the main RNG stream and the
+  // balance are untouched and the Daily City reads the same for everyone). Mutates d.name; returns districts.
+  function nameDistricts(cfg, districts, r) {
+    const used = new Set(), lists = {}, STEM = /\{n\}/;
+    const numbered = stem => {                       // "Pier {n}" -> "Pier 9" (unused number)
+      for (let k = 0; k < 60; k++) { const nm = stem.replace(STEM, String(2 + Math.floor(r() * (20 + k * 2)))); if (!used.has(nm)) return nm; }
+      for (let n = 2; ; n++) { const nm = stem.replace(STEM, String(n)); if (!used.has(nm)) return nm; }
+    };
+    const fallback = { tenement: 'Block {n}', shop: 'Shops {n}', club: 'Club {n}', casino: 'Casino {n}', docks: 'Pier {n}',
+      bridge: 'Bridge {n}', hq: 'House {n}', park: 'Park {n}' };
+    for (const d of districts) {
+      const type = d.type;
+      if (!lists[type]) {
+        const src = ((cfg.names || {})[type] || []).slice();
+        for (let i = src.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [src[i], src[j]] = [src[j], src[i]]; }
+        lists[type] = { queue: src, stems: src.filter(x => STEM.test(x)) };
+      }
+      const L = lists[type];
+      let name = null;
+      while (L.queue.length && !name) { const x = L.queue.shift(); const nm = STEM.test(x) ? numbered(x) : x; if (!used.has(nm)) name = nm; }
+      if (!name) name = numbered(L.stems.length ? L.stems[Math.floor(r() * L.stems.length)] : (fallback[type] || 'Block {n}'));
+      used.add(name); d.name = name;
+    }
+    return districts;
+  }
+
+  const CityGen = { generate, nameDistricts };
   if (typeof module !== 'undefined' && module.exports) module.exports = CityGen;
   else root.CityGen = CityGen;
 })(typeof window !== 'undefined' ? window : globalThis);

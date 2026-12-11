@@ -74,8 +74,27 @@
       commitP: 0.4,                // a rival attacks its intent at these odds or better (else it drops it); odds come in 1/36 steps
       comfortP: 0.55,              // ...and recruits up to these odds when it can afford to (0.55 -> 21/36: a real gamble, so defending pays)
       pickP: 0.6,                  // it names a block it could take at these odds at dawn, if it has one
+      // WO-20261211-1005-1 tip-off: once a night, pay the paper to turn a rival's strike on you onto another boss.
+      tipCost: 6,                  // $ (two goons). The sim turns it off with --override=intents.tipCost=999
+      // WO-20261211-1005-3: on nights 1..raceNights a rival prefers open blocks that border it AND the human (a race)
+      raceNights: 3, raceBonus: 4, // score multiplier for such a block
+      // ...and each boss's targets give it away (score multipliers in AI.pickIntent; reasons in the sim's tells line):
+      //  aggressive: rival block x rival, HQ x hq, the points leader's block x leader ('hq'/'leader')
+      //  greedy: blocks paying $3+ or with a racket x income ('income')
+      //  cautious: rival block within `near` steps of its HQ x threat; open block within `lineNear` steps that a
+      //  rival borders x line (both 'threat'); the marked contract block always ('contract')
+      tells: {
+        // top: 'leader' = the strongest OTHER boss (Rosa hunts whoever is ahead of the rest, even when she leads);
+        // pickP: she names rival blocks at lower odds than the others (CONFIG.intents.pickP) would.
+        // WO-20261211-1005-3 (was rival 2.2, hq 2.5, leader 1.6, top off; cautious near 2, threat 2.2):
+        // rotated 300 tells went hq+leader 39% -> 53%, threat+contract 45% -> 58%; Silk's income was already 70%.
+        aggressive: { rival: 3, hq: 4, leader: 8, top: true, pickP: 0.5 },
+        greedy:     { income: 1 },
+        cautious:   { near: 3, threat: 2.5, lineNear: 0, line: 1 },
+      },
       // Headline copy for the paper. Key = intent.headline (today the picker sets it to intent.reason).
-      // Placeholders: {boss} rival name, {block} block name, {owner} target owner ("you", a rival's name, or "nobody").
+      // Placeholders: {boss} rival name, {block} block name (tile.name, article included: "the Lucky Seven", "Pier 9";
+      // so no "the {block}" / "your {block}" in templates), {owner} target owner ("you", a rival's name, or "nobody").
       // {owner} is filled when the paper renders, so it can read "you" even under a 'hit' key: no "{owner} is/has".
       // Upper-case placeholders ({BLOCK}) give upper-case values. The paper shows one line, about 40 characters.
       // Per reason: a list of variants. ui.js headlineFor() uses the first until a seeded pick is wired up.
@@ -83,33 +102,61 @@
       headlines: {
         hq:       ['{boss} marches on {owner}\'s HQ', '{boss} wants {owner}\'s head', '{boss} vows to burn {owner} out', '{boss} goes for {owner}\'s throat'],
         leader:   ['{boss} takes aim at {owner}', '{boss} picks a fight with {owner}', '{boss} wants {owner} off the top', '{boss} sends {owner} a message'],
-        hit:      ['{boss} has a beef with {owner}', '{boss} makes a play for the {block}', '{boss} wants {owner}\'s {block}', 'Trouble brews at the {block}'],
-        income:   ['{boss} smells profit at the {block}', '{boss} wants a cut of the {block}', '{boss} counts the {block} money', '{boss} has a price on the {block}'],
-        contract: ['{boss} prays over the marked {block}', '{boss} claims the marked {block}', '{boss} passes the plate at the {block}', '{boss} blesses the marked {block}'],
-        threat:   ['{boss}: {owner} came too close', '{boss} wants {owner} off his step', '{boss} will cast {owner} out', '{boss} draws a line at the {block}'],
-        grab:     ['{boss} eyes the {block}', '{boss} moves on the {block}', '{boss} wants the {block}', '{boss} sends the boys to the {block}'],
+        hit:      ['{boss} has a beef with {owner}', '{boss} makes a play for {block}', '{boss} wants {owner}\'s {block}', 'Trouble brews at {block}'],
+        income:   ['{boss} smells profit at {block}', '{boss} wants a cut of {block}', '{boss} counts {block} money', '{boss} has a price on {block}'],
+        contract: ['{boss} prays over {block} (marked)', '{boss} claims {block} (marked)', '{boss} passes the plate at {block}', '{boss} blesses {block} (marked)'],
+        threat:   ['{boss}: {owner} came too close', '{boss} wants {owner} off his step', '{boss} will cast {owner} out', '{boss} draws a line at {block}'],
+        grab:     ['{boss} eyes {block}', '{boss} moves on {block}', '{boss} wants {block}', '{boss} sends the boys to {block}'],
+        // WO-20261211-1005-1: a tipped strike (intent.tipped). PLACEHOLDERS: the copy-editor rewrites them (WO-5).
+        tipped:   ['{boss} hears {owner} talked', '{boss} turns on {owner}', 'A tip sends {boss} to {block}', '{boss} changes plans: {block}'],
         // One voice per personality (CONFIG.players[].ai), by target: take = open block, hit = a rival's block,
         // you = the player's block, hitHQ = a boss's HQ. Not read yet: the picker needs to set the key and pick a
         // variant with s.rand so the Daily City reads the same for everyone.
         aggressive: { // Mama Rosa: blunt, violent
-          take:  ['{boss} swears the {block} is hers', '{boss} sends the boys to the {block}', '{boss} wants the {block}. Tonight.', '{boss}: "The {block} is mine"'],
-          hit:   ['{boss} gunning for {owner}', '{boss} brings bats to the {block}', '{boss} vows to bust {owner}', '{boss} to {owner}: get out'],
-          you:   ['{boss} gunning for your {block}', '{boss} swears you lose the {block}', '{boss} to you: hand it over', '{boss} names you. You\'re next'],
+          take:  ['{boss} swears {block} is hers', '{boss} sends the boys to {block}', '{boss} wants {block}. Tonight.', '{boss}: "The {block} is mine"'],
+          hit:   ['{boss} gunning for {owner}', '{boss} brings bats to {block}', '{boss} vows to bust {owner}', '{boss} to {owner}: get out'],
+          you:   ['{boss} gunning for {block}', '{boss} swears you lose {block}', '{boss} to you: hand it over', '{boss} names you. You\'re next'],
           hitHQ: ['{boss} marches on {owner}\'s HQ', '{boss} wants {owner}\'s head', '{boss} vows to burn {owner} out', '{boss} goes for {owner}\'s throat'],
+          tipped: ['{boss} hears {owner} talked. Bats out.', '{boss} turns her boys on {block}', '{boss} got a tip about {owner}', '{boss} swings round to {block}'],
         },
         greedy: { // Silk Malone: money
-          take:  ['{boss} smells profit at the {block}', '{boss} prices up the {block}', '{boss} counts the {block} money', '{boss} has a buyer for the {block}'],
-          hit:   ['{boss} wants a cut of the {block}', '{boss} calls in {owner}\'s debts', '{boss} audits {owner}\'s books', '{boss} says {owner} owes him'],
-          you:   ['{boss} wants a cut of your {block}', '{boss} calls in your {block}', '{boss} says you owe him', '{boss} has a price on your {block}'],
+          take:  ['{boss} smells profit at {block}', '{boss} prices up {block}', '{boss} counts {block} money', '{boss} has a buyer for {block}'],
+          hit:   ['{boss} wants a cut of {block}', '{boss} calls in {owner}\'s debts', '{boss} audits {owner}\'s books', '{boss} says {owner} owes him'],
+          you:   ['{boss} wants a cut of {block}', '{boss} calls in {block}', '{boss} says you owe him', '{boss} has a price on {block}'],
           hitHQ: ['{boss} forecloses on {owner}\'s HQ', '{boss} wants {owner}\'s safe', '{boss} calls in {owner}\'s HQ', '{boss} closes {owner}\'s account'],
+          tipped: ['{boss} hears {owner} is short', '{boss} reprices: {block}', '{boss} got a better offer on {block}', '{boss} calls in {owner} instead'],
         },
         cautious: { // The Deacon: pious, patient
-          take:  ['{boss} prays over the {block}', '{boss} lays hands on the {block}', '{boss} vows to save the {block}', '{boss} waited. Now the {block}'],
-          hit:   ['{boss} preaches against {owner}', '{boss} will save the {block}', '{boss} casts {owner} out', '{boss} lights a candle for {owner}'],
-          you:   ['{boss} prays for your {block}', '{boss} lights a candle for you', '{boss} forgives you. Not the {block}', '{boss} will cast you out'],
+          take:  ['{boss} prays over {block}', '{boss} lays hands on {block}', '{boss} vows to save {block}', '{boss} waited. Now {block}'],
+          hit:   ['{boss} preaches against {owner}', '{boss} will save {block}', '{boss} casts {owner} out', '{boss} lights a candle for {owner}'],
+          you:   ['{boss} prays for {block}', '{boss} lights a candle for you', '{boss} forgives you. Not {block}', '{boss} will cast you out'],
           hitHQ: ['{boss} reads {owner} the last rites', '{boss} calls {owner} to judgment', '{boss} knocks at {owner}\'s door', '{boss} says {owner}\'s house falls'],
+          tipped: ['{boss} hears {owner} has sinned', '{boss} is told of {owner}\'s sins', '{boss} turns his eyes to {block}', 'A confession sends {boss} to {block}'],
         },
       },
+    },
+
+    // WO-20261211-1005-3: every block gets its own name at city generation (tile.name, seeded, unique per city).
+    // PLACEHOLDER lists: the copy-editor rewrites them (WO-5). A name with {n} is a numbered stem ("Pier {n}" ->
+    // "Pier 9") and can be used again with another number; when a list runs out only its stems are reused
+    // (no stem: the name gets a number). Names carry their own article ("the Velvet Room", "Pier 9").
+    names: {
+      tenement: ['Tanner\'s Row', 'Coldwater Court', 'Brickyard Lane', 'Saint Jude\'s Row', 'the Rookery', 'Ashgate Flats',
+        'Hollis Yard', 'Cinder Alley', 'Larkspur Terrace', 'the Warrens', 'Gallows Court', 'Pickett Street', 'Ward {n}'],
+      shop:     ['Kessler\'s Corner', 'the Arcade', 'Market Cross', 'Haberdasher Row', 'Dunmore Street', 'the Bazaar',
+        'Copper Street', 'Halloran\'s', 'the Exchange', 'Button Row', 'Gilt Street', 'the Pawn Row', '{n} Market Street'],
+      club:     ['the Velvet Room', 'the Copper Kettle', 'the Gilded Cage', 'the Starlight', 'the Crow\'s Nest', 'the Blackbird',
+        'the Moth & Lantern', 'the Low Note', 'the Peacock', 'the Back Door', 'the Tin Whistle', 'the Red Lantern', 'Club {n}'],
+      casino:   ['the Lucky Seven', 'the Golden Wheel', 'the Crown & Dice', 'the High Card', 'the Grand Meridian', 'the Ace of Clubs',
+        'the Double Eagle', 'the Last Chance', 'the Royal Palm', 'the Gilt Edge', 'the Fortune House', 'the Snake Eyes'],
+      docks:    ['Salt Wharf', 'the Coal Quay', 'Tarry Landing', 'Barrow Wharf', 'the Fish Market', 'Customs Quay',
+        'Rope Walk', 'the Boatyard', 'Lantern Pier', 'Gull Point', 'Pier {n}'],
+      bridge:   ['the Iron Bridge', 'the Old Span', 'the Toll Bridge', 'Weaver\'s Bridge', 'Saint Brendan\'s Bridge', 'the Swing Bridge',
+        'the Ferry Bridge', 'the Drawbridge', 'the Rail Bridge', 'the Stone Arch', 'the Chain Bridge', 'the High Bridge'],
+      hq:       ['the Mansion', 'the Townhouse', 'the Back Office', 'the Big House', 'the Brownstone', 'the Villa',
+        'the Penthouse', 'the Manor', 'the Counting House', 'the Old Hotel', 'the Funeral Parlour', 'the Bakery'],
+      park:     ['Founders\' Green', 'the Commons', 'Willow Park', 'Lantern Gardens', 'the Old Cemetery', 'the Rail Yard',
+        'the Gasworks', 'Mercy Gardens', 'the Quarry', 'the Bandstand', 'the Reservoir', 'the Orchard'],
     },
 
     // Three eras; at the end of each, bosses score points by rank. Most points after the last era wins.

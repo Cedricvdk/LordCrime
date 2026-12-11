@@ -4,6 +4,7 @@
 //                     [--seats=aggressive,greedy,cautious,greedy] [--rotate] [--difficulty=easy|normal|hard] [--d0=normal]
 //                     [--override=economy.overheadFrom=12,eras.income=5/3/1/0]
 //   --rotate   rotate the line-up one seat per game, so every personality plays every seat
+//   --human0   seat 0 is a human slot (ai:null, played by the default AI): rivals race / name it like the player
 //   --test     difficulty check: normal seat 0 vs 3 easy (> 32% wins), vs 3 hard (< 20%)
 // 'dumb' = the design critic's naive policy: grab the best income-per-cost block at even-ish odds.
 const path = require('path');
@@ -28,9 +29,20 @@ if (flags.all) lineup.fill(flags.all);
 if (flags.seats) flags.seats.split(',').forEach((p, i) => { lineup[i] = p; });
 const N = cfg.players.length;
 
+// WO-20261211-1005-1: dumb tips the paper off whenever a strike is aimed at its HQ or its highest-income block
+// and it can afford it (turn off with --override=intents.tipCost=999).
+function dumbTip(s, pid) {
+  const mine = Engine.owned(s, pid);
+  if (!mine.length) return;
+  const top = Math.max(...mine.map(t => Engine.tileIncome(s, t, false)));
+  const opt = Engine.tipOffOptions(s, pid).filter(o => o.ok)
+    .find(o => o.tile === s.players[pid].hq || Engine.tileIncome(s, s.tiles[o.tile], false) >= top);
+  if (opt) Engine.tipOff(s, pid, opt.rival);
+}
 // Critic's dumb policy: best income/cost target it can hit with power+1, HQ keeps 2, never builds.
 function dumbTurn(s, pid, count) {
   const p = s.players[pid];
+  dumbTip(s, pid);
   const cands = () => {
     const out = [];
     for (const t of Engine.owned(s, pid)) {
@@ -62,12 +74,13 @@ function run(diffs) {
   const R = {
     wins: Array(N).fill(0), reasons: {}, lengths: [], persWins: {}, persSeats: {}, st: {}, builds: {},
     contact: [], capR: BUCKETS.map(() => [0, 0]), winPts: [], margin: [], notEra1: 0, era1: 0,
-    contracts: 0, era1Contract: 0, intents: 0, intentRes: {}, intentKinds: {}, hqFalls: 0, elims: 0, acts: [], dumbActs: [], paintAfter16: 0, t0: Date.now(),
+    contracts: 0, era1Contract: 0, intents: 0, intentRes: {}, intentKinds: {}, persWhy: {}, firstOn0: [], tipped: 0, tipDone: 0, tipFail: 0, hqFalls: 0, elims: 0, acts: [], dumbActs: [], paintAfter16: 0, t0: Date.now(),
   };
   for (let g = 0; g < GAMES; g++) {
     const rot = flags.rotate ? g % N : 0;
     const seats = lineup.map((_, i) => lineup[(i + rot) % N]);
     const c = JSON.parse(JSON.stringify(cfg)); c.players.forEach((p, i) => { p.ai = seats[i]; });
+    if (flags.human0) c.players[0].ai = null;          // seat 0 = a human slot (rivals race it, Easy names it); played by the AI
     const s = Engine.newGame(c, SEED0 + g * 7919);
     s.players.forEach((p, i) => { p.difficulty = diffs[i]; });
     let acts = 0, guard = 0, contact = 0, era1Lead = -1, e1c = 0;
@@ -78,12 +91,21 @@ function run(diffs) {
       if (e.type === 'hqFall') R.hqFalls++;
       if (e.type === 'nightStart' && e.era === 0 && e.contract >= 0) e1c = 1;
       if (e.type === 'eliminated') R.elims++;
-      if (e.type === 'intent') { R.intents++; R.intentKinds[e.reason] = (R.intentKinds[e.reason] || 0) + 1; }
-      if (e.type === 'intentResult') R.intentRes[e.status] = (R.intentRes[e.status] || 0) + 1;
+      if (e.type === 'intent' && e.tipped) R.tipped++;
+      else if (e.type === 'intent') {
+        R.intents++; R.intentKinds[e.reason] = (R.intentKinds[e.reason] || 0) + 1;
+        const w = R.persWhy[seats[e.pid]] = R.persWhy[seats[e.pid]] || { n: 0 }; w.n++; w[e.reason] = (w[e.reason] || 0) + 1;
+      }
+      if (e.type === 'intentResult') { R.intentRes[e.status] = (R.intentRes[e.status] || 0) + 1; if (e.tipped) { if (e.status === 'done') R.tipDone++; else R.tipFail++; } }
       if (e.type === 'era' && e.era === 0) { const st = e.standings.filter(x => x.turf != null); era1Lead = st.sort((a, b) => b.turf - a.turf)[0].pid; }
     });
     const touching = () => s.tiles.some(t => t.owner >= 0 && Engine.neighbors(s, t.id).some(n => s.tiles[n].owner >= 0 && s.tiles[n].owner !== t.owner));
+    let seenNight = 0, first0 = 0;
+    // first night seat 0 is named (an intent on its block) or raced (an intent on an open block bordering it), seen at dawn
+    const on0 = () => Object.values(s.intents).some(it => { const t = s.tiles[it.tile]; if (it.pid === 0) return false;
+      return t.owner === 0 || (t.owner < 0 && Engine.neighbors(s, t.id).some(n => s.tiles[n].owner === 0)); });
     while (!s.over && guard++ < 100000) {
+      if (s.night !== seenNight) { seenNight = s.night; if (!first0 && s.players[0].alive && on0()) first0 = s.night; }
       if (!contact && touching()) contact = s.night;
       if (seats[s.current] === 'dumb') { let k = 0; dumbTurn(s, s.current, () => k++); R.dumbActs.push(k); drain(); continue; }
       const a = AI.planNext(s, s.current);
@@ -92,6 +114,7 @@ function run(diffs) {
       if (a.type === 'end') { R.acts.push(acts); acts = 0; } else acts++;
     }
     R.contact.push(contact || MAXN + 1);
+    R.firstOn0.push(first0 || MAXN + 1);
     R.era1Contract += e1c;
     R.wins[s.winner]++;
     R.reasons[s.winReason] = (R.reasons[s.winReason] || 0) + 1;
@@ -125,6 +148,13 @@ function report(R, diffs) {
   console.log(`winner was not the era-1 turf leader: ${share(R.notEra1, R.era1)}   games with a contract in era 1: ${pct(R.era1Contract)}`);
   const IR = R.intentRes, att = (IR.done || 0) + (IR.failed || 0);
   console.log(`intents: ${(R.intents / GAMES).toFixed(1)} per game   attempted ${share(att, R.intents)}   succeeded ${share(IR.done || 0, R.intents)} (${share(IR.done || 0, att)} of attempts)   dropped ${share(IR.dropped || 0, R.intents)}   why: ` + Object.entries(R.intentKinds).map(([k, v]) => `${k} ${share(v, R.intents)}`).join(' '));
+  console.log('intent why per pers.: ' + Object.entries(R.persWhy).map(([p, w]) => p + ' ' + Object.keys(w).filter(k => k !== 'n').sort()
+    .map(k => `${k} ${share(w[k], w.n)}`).join(' ')).join(' | '));
+  const W = R.persWhy, sig = (p, ks) => W[p] ? share(ks.reduce((a, k) => a + (W[p][k] || 0), 0), W[p].n) : '-';
+  console.log(`personality tells:   aggressive hq+leader ${sig('aggressive', ['hq', 'leader'])} (want >= 50%) | greedy income ${sig('greedy', ['income'])} (>= 55%) | cautious threat+contract ${sig('cautious', ['threat', 'contract'])} (>= 50%)`);
+  const f0 = [...R.firstOn0].sort((a, b) => a - b), q = x => f0[Math.floor(f0.length * x)];
+  console.log(`seat 0 first named or raced: median night ${med(R.firstOn0)} (p25 ${q(0.25)}, p75 ${q(0.75)}), by night 2 in ${pct(R.firstOn0.filter(n => n <= 2).length)} of games   (night ${MAXN + 1} = never)`);
+  if (R.tipped || (R.st.tipOffs || 0)) console.log(`tip-offs: ${(R.tipped / GAMES).toFixed(2)} per game   tipped strikes that hit their new target ${share(R.tipDone, R.tipped)} (failed/dropped ${share(R.tipFail, R.tipped)})   called it (strikes on a boss that held) ${per('calledIt')} per player`);
   console.log(`actions per AI turn: avg ${f1(avg(R.acts))}, max ${Math.max(0, ...R.acts)}` + (R.dumbActs.length ? `   per dumb (human-like) turn: avg ${f1(avg(R.dumbActs))}` : ''));
 }
 
