@@ -209,6 +209,30 @@ button { font-family: inherit; }
 #news .item span:last-child { color: #3a3426; }
 #news .mk { display: block; color: #6b3d00; font-style: italic; }
 #news .mk b { font-size: 12px; text-transform: none; }
+/* lead story: the rivals' announced targets (WO-20261211-0907-2); events become the smaller second story */
+#news .ticker { display: none; }
+#news .lead { margin-bottom: 4px; padding-bottom: 3px; border-bottom: 1px solid #1b1810; }
+#news .kick { font-family: var(--font); font-weight: 900; font-size: 11px; letter-spacing: 1.2px; white-space: nowrap; color: #8a1d1d; margin-bottom: 2px; }
+#news .kick span { font-weight: 600; font-size: 10px; letter-spacing: 0; color: #6d6450; }
+#news .intent { position: relative; font-size: 13px; line-height: 1.2; padding: 2px 4px 2px 15px; border-radius: 3px; cursor: pointer; }
+#news .intent + .intent { margin-top: 2px; }
+#news .intent:hover, #news .intent:focus { background: rgba(0,0,0,.08); }
+#news .intent .chip { position: absolute; left: 3px; top: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--pc); }
+#news .who { color: color-mix(in srgb, var(--pc) 70%, #000); }
+#news .intent .own { color: #6d6450; font-size: 12px; }
+#news .intent .hl { display: block; font-style: italic; font-size: 11.5px; color: #5a5240; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#news .intent.you { background: rgba(170,30,30,.1); font-weight: 700; }
+#news .intent.you b { font-weight: 900; }
+#news .lead ~ .item { font-size: 11px; opacity: .8; }
+#news .lead ~ .item b { font-size: 12px; }
+#news .lead ~ .item.next { opacity: .6; }
+#hint .ilink { cursor: help; text-decoration: underline dotted; }
+/* a block a paper line points at */
+.tile.ipulse { animation: intentPulse 1s ease-in-out infinite; }
+@keyframes intentPulse { 50% { filter: brightness(1.9); } }
+.ol.ipulse { stroke: #fff; stroke-width: .15; filter: url(#fGlow); animation: glow 1s ease-in-out infinite; }
+.lbl.ipulse { opacity: 1 !important; }
+@media (prefers-reduced-motion: reduce) { .tile.ipulse { animation: none; filter: brightness(1.5); } }
 
 /* ---------- hint ---------- */
 #hint { flex: none; height: 32px; display: flex; align-items: center; justify-content: center; font-size: 15px; color: var(--ink); background: linear-gradient(transparent, rgba(0,0,0,.4)); white-space: nowrap; overflow: hidden; }
@@ -352,11 +376,11 @@ body.hide-build #bizRow { display: none; }
   #news .paper { transform: none; padding: 4px 8px; position: relative; }
   #news:not(.open) .paper { padding-right: 22px; }
   #news:not(.open) .paper::after { content: "▾"; position: absolute; right: 7px; top: 4px; font-size: 12px; }
-  #news:not(.open) .mast, #news:not(.open) .item.next { display: none; }
-  #news:not(.open) .item { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #news:not(.open) .item .when { margin-right: 6px; }
-  #news:not(.open) .item b { margin-right: 6px; }
-  #news:not(.open) .item .mk { display: inline; margin-left: 4px; }
+  #news:not(.open) .mast, #news:not(.open) .item, #news:not(.open) .lead { display: none; }
+  #news:not(.open) .ticker { display: block; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #news .ticker .when { font-family: var(--font); font-weight: 800; font-size: 10px; letter-spacing: 1px; color: #8a1d1d; margin-right: 6px; }
+  #news .ticker.you { font-weight: 700; }
+  #news .ticker b { text-transform: uppercase; }
   /* standings: a compact strip */
   #rivals { flex-direction: row; gap: 4px; }
   .boss { flex: 1 1 0; min-width: 0; grid-template-columns: 1fr auto; padding: 3px 5px; border-left-width: 3px; gap: 0 3px; }
@@ -392,9 +416,18 @@ body.hide-build #bizRow { display: none; }
   .card h2 { font-size: 24px; }
   .card .row { flex-wrap: wrap; gap: 8px; }
   .card .row .btn { min-height: 38px; }
+  /* start card: difficulty and How to play share one row (WO-20261211-0907-5) */
+  .card .row.diff { flex-wrap: nowrap; gap: 6px; }
+  .card .row.diff .muted, .card .row.diff .spacer { display: none; }
+  .card .row.diff .btn { padding-left: 10px; padding-right: 10px; white-space: nowrap; }
+  .card .row.diff #tutBtn { margin-left: auto; }
   .card input { flex: 1 1 120px; min-width: 0; width: auto; }
   .card ul, .card ul.intro { font-size: 15px; padding-left: 18px; }
   .card .stats { gap: 3px 10px; }
   table.pts { font-size: 13px; }
   .tut-keys span { white-space: normal; }
+}
+@media (max-width: 380px) {
+  .card .row.diff { gap: 4px; }
+  .card .row.diff .btn { font-size: 13.5px; padding-left: 7px; padding-right: 7px; }
 }

@@ -9,9 +9,11 @@
 (function () {
   'use strict';
   const UI_CFG = {
-    aiDelay: 250,          // ms between AI actions (Skip / hold Space = 0)
-    aiFightDelay: 520,     // ms after an AI fight, so the dice can be read
-    aiTurnPause: 350,      // ms pause at the start of each AI turn (banner)
+    aiDelay: 120,          // ms between AI actions (Skip / hold Space = 0)
+    aiFightDelay: 280,     // ms after an AI fight, so the dice can be read
+    aiTurnPause: 200,      // ms pause at the start of each AI turn (banner)
+    aiTurnCap: 3000,       // ms: after this a rival's turn fast-forwards, except fights on your blocks and its announced strike
+    aiNightCap: 3400,      // ms: the same for all the rivals' turns together, so a night stays a quick montage
     maxAiActions: 120,     // safety cap per AI turn
     logLines: 14,
     threatP: 0.35,         // ⚠ badge when a rival's pooled crews win at least this often
@@ -63,7 +65,7 @@
   let hover = -1;              // hovered tile id
   let armed = -1;              // touch: target tapped once (odds shown); a second tap commits
   let touchUI = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches); // last input was a finger/pen
-  let aiBusy = false, fast = false, spaceHeld = false;
+  let aiBusy = false, fast = false, spaceHeld = false, rush = false; // rush: this AI action is past the turn cap (fx go fast)
   let undoStack = [];          // snapshots of this night's human actions; cleared by any fight (no re-rolls)
   let nightRecap = null;       // what rivals did while you slept
   const onRoll = new Map();    // tileId -> pid: crews that won big and stay fresh ("on a roll")
@@ -111,6 +113,27 @@
   }
   const contractEv = () => { const e = Engine.curEvent(S); return e.contract ? e : null; };
   const eraName = i => S.cfg.eras.names[i] || 'Era ' + (i + 1);
+  // ---- rival intents (WO-20261211-0907-2): each living rival's announced target (S.intents, js/engine.js header)
+  // Living rivals' open intents, the ones aimed at you first.
+  function openIntents() {
+    if (!S || !S.intents) return [];
+    return Object.values(S.intents).filter(it => it.status === 'open' && S.players[it.pid] && S.players[it.pid].alive)
+      .sort((a, b) => (S.tiles[b.tile].owner === HUMAN) - (S.tiles[a.tile].owner === HUMAN) || a.pid - b.pid);
+  }
+  const myIntent = () => openIntents().find(it => S.tiles[it.tile].owner === HUMAN) || null;
+  // The paper's headline for an intent: CONFIG.intents.headlines[intent.headline] with {boss} {block} {owner}
+  // filled in (plain text). The ONLY place the templates are read, so copy lives in config alone.
+  // An upper-case placeholder ({BLOCK}) gets an upper-case value.
+  function headlineFor(it) {
+    const H = (S.cfg.intents && S.cfg.intents.headlines) || {}, t = S.tiles[it.tile];
+    let tpl = H[it.headline] || H[it.reason] || '{boss} is moving on the {block}';
+    if (Array.isArray(tpl)) tpl = tpl[0] || ''; // a list of variants: the picker (copy WO) chooses; until then the first
+    const owner = t.owner === HUMAN ? 'you' : t.owner >= 0 ? S.players[t.owner].name : 'nobody';
+    const val = { boss: S.players[it.pid].name, block: tileName(t), owner };
+    return tpl.replace(/\{(boss|block|owner)\}/gi, (m, k) => { const v = val[k.toLowerCase()]; return m === m.toUpperCase() ? v.toUpperCase() : v; })
+      .replace(/\byou's\b/g, 'your').replace(/\bYOU'S\b/g, 'YOUR');
+  }
+  const ownerTag = t => t.owner === HUMAN ? 'yours' : t.owner >= 0 ? S.players[t.owner].name + "'s" : 'open';
   // Your blocks that one rival could probably take tonight by pooling its adjacent crews.
   function threatened() {
     const out = new Map();
@@ -397,6 +420,16 @@
     for (let k = 0; k < steps; k++) { const nx = []; front.forEach(id => Engine.neighbors(S, id).forEach(n => { if (!seen.has(n)) { seen.add(n); nx.push(n); } })); front = nx; }
     return seen;
   }
+  // Pulse one block (an intent's target) so a line in the paper can point at the map. Reusable:
+  // TurfUI.pulseTile(id) starts it, TurfUI.pulseTile(-1) stops it, pulseTile(id, ms) stops by itself.
+  let pulseId = -1, pulseTimer = 0, coachPulse = -1;
+  function pulseTile(id, ms) {
+    clearTimeout(pulseTimer);
+    if (id == null || isNaN(id)) id = -1;
+    if (ms && id >= 0) pulseTimer = setTimeout(() => { if (pulseId === id) { pulseId = -1; if (S) renderBoard(); } }, ms);
+    if (pulseId === id) return;
+    pulseId = id; if (S && tileEls.length) renderBoard();
+  }
   function renderBoard() {
     introduceSpecials();
     const calm = S.novice && S.night <= S.cfg.eras.nights ? nearSet(2) : null;
@@ -427,6 +460,8 @@
       }
       let ol = 'ol';
       if (coach && S.night === 1 && !coach.took && sel < 0 && isHQ && t.owner === HUMAN) cls.push('coachme');
+      const pulsing = t.id === pulseId || t.id === coachPulse;
+      if (pulsing) cls.push('ipulse');
       if (t.id === sel) { cls.push('sel'); ol += ' sel'; }
       else if (targets.has(t.id)) {
         const pv = Engine.previewMove(S, HUMAN, sel, t.id, Math.max(1, sendCount(selT)));
@@ -435,6 +470,7 @@
         else { const b = band(pv.winP); ol += ' target ' + b; odds = pct(pv.winP); oc = BANDC[b]; }
         if (t.id === hover) ol += ' hot';
       }
+      if (pulsing && t.id !== sel && !targets.has(t.id)) ol += ' ipulse';
       const rolling = onRoll.get(t.id) === t.owner && t.owner >= 0 && Engine.fresh(t) > 0 && S.current === t.owner;
       let ol2 = 'ol2';
       if (t.id === contract) ol2 += ' contract';
@@ -447,7 +483,7 @@
       setCls(olEls[t.id], ol); setCls(ol2Els[t.id], ol2);
       if (!q) return; // parks: static trees
       const far = calm && !owner && !calm.has(t.id) && t.id !== hover;
-      setCls(L, 'lbl' + (far ? ' far' : '') + (owner ? ' owned' : '') + (t.owner === HUMAN ? ' mine' : '') + (isHQ ? ' hq' : '') + (odds ? ' has-odds' : ''));
+      setCls(L, 'lbl' + (pulsing ? ' ipulse' : far ? ' far' : '') + (owner ? ' owned' : '') + (t.owner === HUMAN ? ' mine' : '') + (isHQ ? ' hq' : '') + (odds ? ' has-odds' : ''));
       L.style.setProperty('--oc', oc || '#fff');
       setText(q.glyph, isHQ ? '🎩' : GLYPH[t.type] || '');
       setText(q.pips, pass ? pips(t) : '');
@@ -503,7 +539,17 @@
     const a = Engine.curEvent(S), b = evById(S.nextEvent);
     const mark = (e, id) => e.contract && id >= 0 ? `<span class="mk">📜 marked: <b>${tileName(S.tiles[id])}</b>${S.tiles[id].owner >= 0 ? ` (${S.players[S.tiles[id].owner].id === HUMAN ? 'yours' : S.players[S.tiles[id].owner].name + "'s"})` : ' (neutral)'}</span>` : '';
     const n = Math.min(S.night, Engine.maxNights(S)), E = S.cfg.eras, left = E.nights - ((n - 1) % E.nights);
+    // Lead story: what each rival will do tonight, after you move (they move after you, so "tonight" is true).
+    const ins = openIntents(), mine = ins.find(it => S.tiles[it.tile].owner === HUMAN);
+    const line = it => { const t = S.tiles[it.tile], p = S.players[it.pid], you = t.owner === HUMAN;
+      return `<div class="intent${you ? ' you' : ''}" data-tile="${t.id}" style="--pc:${p.color}" title="${headlineFor(it).replace(/"/g, '&quot;')}">`
+        + `<i class="chip"></i><b class="who">${p.name}</b> → <b>${you ? 'your' : 'the'} ${tileName(t)}</b>${you ? '' : ` <span class="own">(${ownerTag(t)})</span>`}`
+        + `<span class="hl">${headlineFor(it)}</span></div>`; };
+    const lead = ins.length ? `<div class="lead"><div class="kick" title="The rivals move after you: this is what they do next">TONIGHT ON THE STREET</div>${ins.map(line).join('')}</div>` : '';
+    const tick = mine ? `<span class="when">📰</span><b style="--pc:${S.players[mine.pid].color}" class="who">${S.players[mine.pid].name}</b> is coming for your <b>${tileName(S.tiles[mine.tile])}</b> tonight`
+      : `<span class="when">TOMORROW</span><b>${b.label}</b> ${b.text}`;
     const html = `<div class="paper"><div class="mast">THE NIGHT EDITION <span>· ${left === 1 ? 'ERA ENDS AT DAWN' : `era ends in ${left} nights`}</span></div>
+      <div class="ticker${mine ? ' you' : ''}" data-tile="${mine ? mine.tile : ''}">${tick}</div>${lead}
       <div class="item ${a.id === 'quiet' ? 'quiet' : ''}"><span class="when">TONIGHT</span><b>${a.label || 'Quiet night'}</b><span>${a.text || ''} ${mark(a, S.contract)}</span></div>
       <div class="item next ${b.id === 'quiet' ? 'quiet' : ''}"><span class="when">TOMORROW</span><b>${b.label}</b><span>${b.text} ${mark(b, S.nextContract)}</span></div></div>`;
     if ($('news').innerHTML !== html) $('news').innerHTML = html;
@@ -658,8 +704,15 @@
       if (anyMove) return `③ Keep taking blocks while you have fresh goons.`;
       return `④ Out of fresh goons. Press <b>End Night</b> (${K('Space')}) to get paid.`;
     }
-    if (n === 2) return !coach.hired ? `You have $${p.cash}. Select a block and press ${K('R')} to hire a goon: $${S.cfg.economy.recruitCost}.`
-      : `📰 Street news (${window.matchMedia && matchMedia('(max-width: 700px)').matches ? 'under the map, tap to open' : 'top right'}) shows tonight's event and tomorrow's.`;
+    if (n === 2) { // teach the paper: a rival said where it strikes tonight
+      const it = myIntent() || openIntents()[0];
+      if (it) {
+        const t = S.tiles[it.tile], b = `<b class="ilink" data-tile="${t.id}">${t.owner === HUMAN ? 'your' : 'the'} ${tileName(t)}</b>`, boss = `<b>${S.players[it.pid].name}</b>`;
+        return t.owner === HUMAN ? `📰 The paper says ${boss} is coming for ${b} tonight. Stack goons there${touchUI ? '' : ` (${K('R')})`}, or hit first.`
+          : `📰 The paper says ${boss} is going for ${b} tonight. Take it before they do.`;
+      }
+      return !coach.hired ? `You have $${p.cash}. Select a block and press ${K('R')} to hire a goon: $${S.cfg.economy.recruitCost}.` : null;
+    }
     if (n === 3 && !coach.built) return `Select a block deep in your turf. Press ${K('K')} for a racket: ${S.cfg.business.racket.incomeMult}× income.`;
     return null;
   }
@@ -679,6 +732,8 @@
             : `No fresh goons here. ${K('R')} hires one for $${hireCost(t)}.`;
     }
     let c = coachLine();
+    const cp = c && /data-tile="(\d+)"/.exec(c), cpId = cp ? +cp[1] : -1;
+    if (cpId !== coachPulse) { coachPulse = cpId; if (S && tileEls.length) renderBoard(); }
     const firstSteps = coach && S.night === 1 && !coach.took;
     if (notices.length && S && myTurn() && !firstSteps) {
       if (!noticeAt) noticeAt = Date.now();
@@ -730,7 +785,7 @@
   }
   const fxApi = {
     tileEl: id => tileEls[id], labelEl: id => lblEls[id], point: id => screenPoint(id), mapToScreen, board,
-    get state() { return S; }, get fast() { return fast || spaceHeld; }, evById: id => evById(id),
+    get state() { return S; }, get fast() { return fast || spaceHeld || rush; }, evById: id => evById(id),
   };
 
   // render first, then let FX react to each event
@@ -819,6 +874,7 @@
   async function runAI() {
     const token = gameToken;
     aiBusy = true; fast = false; render();
+    const night0 = Date.now();
     const banner = $('banner');
     while (S && !S.over && S.current !== HUMAN && token === gameToken && me().alive) {
       const pid = S.current, p = S.players[pid];
@@ -826,20 +882,29 @@
       banner.classList.add('hidden');
       if (!(fast || spaceHeld)) { void banner.offsetWidth; banner.classList.remove('hidden'); }
       render();
-      if (!(fast || spaceHeld)) await wait(UI_CFG.aiTurnPause);
-      let fails = 0;
+      if (!(fast || spaceHeld) && Date.now() - night0 < UI_CFG.aiNightCap) await wait(UI_CFG.aiTurnPause);
+      let fails = 0; const t0 = Date.now();
       for (let i = 0; token === gameToken && !S.over && S.current === pid; i++) {
         let a;
         try { a = i >= UI_CFG.maxAiActions || fails >= 3 ? { type: 'end' } : getAI().planNext(S, pid); }
         catch (e) { console.warn('AI.planNext failed — using fallback AI', e); aiBroken = true; a = FallbackAI.planNext(S, pid); }
         if (!a || a.type === 'end') { Engine.endTurn(S); flush(); break; }
+        // past the cap: fast-forward, but a fight on your block or the rival's announced strike plays at normal speed
+        const it = S.intents && S.intents[pid], to = a.type === 'move' && a.to != null ? S.tiles[a.to] : null;
+        const shown = !!to && (to.owner === HUMAN || !!(it && it.status === 'open' && it.tile === to.id));
+        rush = (Date.now() - t0 > UI_CFG.aiTurnCap || Date.now() - night0 > UI_CFG.aiNightCap) && !shown;
         let r;
         try { r = getAI().apply(S, a); } catch (e) { console.warn('AI.apply failed — using fallback AI', e); aiBroken = true; r = { ok: false }; }
         if (!r || !r.ok) fails++;
         flush();
-        const fight = r && r.ok && r.result && r.result.kind !== 'move';
-        if (!(fast || spaceHeld) && r && r.ok) await wait(fight ? UI_CFG.aiFightDelay : UI_CFG.aiDelay);
+        // pace by what there is to see: a hit on someone's block or the announced strike gets time to read the dice,
+        // a grab of a neutral block a beat, hiring half a beat
+        const kind = r && r.ok && r.result && r.result.kind, fight = !!kind && kind !== 'move';
+        const ms = rush ? 0 : fight && (kind !== 'take' || shown) ? UI_CFG.aiFightDelay : a.type === 'move' || fight ? UI_CFG.aiDelay : UI_CFG.aiDelay / 2;
+        if (!(fast || spaceHeld) && r && r.ok) await wait(ms);
+        rush = false;
       }
+      rush = false;
       if (token !== gameToken) return;
       if (fast || spaceHeld) await wait(0); // let the browser paint between turns
     }
@@ -853,7 +918,10 @@
       addLog({ cls: 'recap', html: 'While you slept: ' + parts.join(' · ') });
       const th = threatened().size;
       const hqT = S.tiles.find(t => t.owner === HUMAN && Engine.isHQ(S, t));
-      if (hqT && threatened().has(hqT.id)) flashHint(`⚠ Your 🎩 HQ is under threat (${pct(threatened().get(hqT.id))}). Hire there (${K('R')}) or keep goons home.`);
+      const hqIt = hqT && openIntents().find(it => it.tile === hqT.id), onYou = myIntent();
+      if (hqIt) flashHint(`⚠ The paper says ${S.players[hqIt.pid].name} is coming for your 🎩 HQ tonight. Hire there${touchUI ? '' : ` (${K('R')})`} or keep goons home.`);
+      else if (onYou) flashHint(`⚠ The paper says ${S.players[onYou.pid].name} is coming for your ${tileName(S.tiles[onYou.tile])} tonight. Stack goons there or hit first.`);
+      else if (hqT && threatened().has(hqT.id)) flashHint(`⚠ Your 🎩 HQ is under threat (${pct(threatened().get(hqT.id))}). Hire there (${K('R')}) or keep goons home.`);
       else if (th) flashHint(`⚠ ${th} of your blocks ${th > 1 ? 'are' : 'is'} under threat. Reinforce or strike first.`);
     }
     nightRecap = null;
@@ -894,7 +962,16 @@
   });
   board.addEventListener('mouseleave', () => { if (touchUI && armed >= 0) return; hover = -1; renderTip(); });
   // phone layout hooks: the paper ticker opens on tap, the log hides behind a button
-  $('news').addEventListener('click', () => $('news').classList.toggle('open'));
+  const intentTile = e => { const l = e.target.closest && e.target.closest('[data-tile]'); return l && l.dataset.tile !== '' ? +l.dataset.tile : -1; };
+  $('news').addEventListener('click', e => {
+    const id = intentTile(e), open = $('news').classList.contains('open');
+    if (id >= 0 && (open || !matchMedia('(max-width: 700px)').matches)) { pulseTile(id, 2500); return; } // tap a line: pulse its block
+    $('news').classList.toggle('open');
+    if (id >= 0) pulseTile(id, 2500); // the phone ticker opens the paper and points at the block
+  });
+  $('news').addEventListener('mouseover', e => { if (!touchUI) { const id = intentTile(e); if (id >= 0) pulseTile(id); } });
+  $('news').addEventListener('mouseout', e => { if (!touchUI && intentTile(e) >= 0 && !(e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest('[data-tile]'))) pulseTile(-1); });
+  $('hint').addEventListener('mouseover', e => { const id = intentTile(e); if (id >= 0) pulseTile(id, 2500); });
   if ($('logBtn')) $('logBtn').addEventListener('click', () => document.body.classList.toggle('show-log'));
   $('boardWrap').addEventListener('wheel', e => {
     if (sel < 0 || !myTurn()) return;
@@ -968,7 +1045,7 @@
       <li><b>Score in eras.</b> ${E.count} eras of ${E.nights} nights. Each era ends with ★ for turf rank (${E.turf.join('/')}) and income rank (${E.income.join('/')}). A rival HQ is worth +${c.hqFall.points}★. Most ★ wins, or own ${Math.round(c.victory.dominance * 100)}% of the city to win on the spot.</li>
       <li><b>Spend.</b> <kbd>R</kbd> hires a goon ($${c.economy.recruitCost}). <kbd>K</kbd> builds a racket ($${B.racket.cost}): ${B.racket.incomeMult}× income, but whoever takes the block loots $${B.racket.loot}.</li>
       <li><b>Stay connected.</b> Only blocks linked to your HQ pay. Past ${c.economy.overheadFrom} blocks, each one costs $${c.economy.overhead} a night in payroll. 🌉 Bridges are the only way over the river.</li>
-      <li><b>Read the street news.</b> A 📜 contract pays $${ce.cash} and ${ce.points}★ to whoever holds the marked block at dawn.</li>
+      <li><b>Read the paper.</b> It names the block each rival goes for tonight, before you move. A 📜 contract pays $${ce.cash} and ${ce.points}★ to whoever holds the marked block at dawn.</li>
     </ul>`;
     if (help && S && !S.over) {
       overlay(`<h2>How to play</h2>${howto}<div class="row"><button class="btn big" id="ovGo">Back to the streets</button><button class="btn ghost" id="tutBtn">📖 Picture guide</button></div>`, () => { markHowto(); hideOverlay(); });
@@ -1057,8 +1134,7 @@
   // ---------- game lifecycle ----------
   function newGame(seed) {
     gameToken++; aiBusy = false; fast = false; goShown = false; aiBroken = false;
-    S = Engine.newGame(CONFIG, seed == null ? undefined : seed);
-    S.difficulty = difficulty; // read by js/ai.js
+    S = Engine.newGame(CONFIG, seed == null ? undefined : seed, { difficulty }); // difficulty before night 1's intents (read by js/ai.js)
     sel = -1; sendN = null; hover = -1; undoStack = []; nightRecap = null; onRoll.clear();
     S.novice = !coachDone(); coach = S.novice ? { took: 0, hired: false, built: false } : null; notices = []; noticeAt = 0; reveal = {};
     $('log').innerHTML = ''; $('banner').classList.add('hidden');
@@ -1072,9 +1148,9 @@
 
   // debug hook for the console / tests
   window.TurfUI = { get state() { return S; }, get sel() { return sel; }, get myTurn() { return myTurn(); }, get aiBusy() { return aiBusy; }, moveButton: 'right', newGame, get result() { return lastResult; }, render, UI_CFG, tileEl: id => tileEls[id], point: id => screenPoint(id),
-    get mapLayer() { return mapG; }, get rotated() { return !!rotated; }, mapToScreen, upright };
+    get mapLayer() { return mapG; }, get rotated() { return !!rotated; }, mapToScreen, upright, pulseTile, headlineFor, openIntents };
 
   // boot: show a city behind the start card
-  S = Engine.newGame(CONFIG, URL_SEED != null ? URL_SEED : todaySeed()); S.difficulty = difficulty; buildBoard(); renderLegend(); Engine.drainEvents(S); render();
+  S = Engine.newGame(CONFIG, URL_SEED != null ? URL_SEED : todaySeed(), { difficulty }); buildBoard(); renderLegend(); Engine.drainEvents(S); render();
   showStart(false);
 })();

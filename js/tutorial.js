@@ -130,13 +130,14 @@
         pic: `<div class="tut-keys">
           <span><kbd>left-click</kbd></span><em>select your block</em>
           <span><kbd>right-click</kbd></span><em>attack or move to a glowing block</em>
+          <span><kbd>tap</kbd> / <kbd>tap twice</kbd></span><em>phone: tap your block, then tap a glowing one twice</em>
           <span><kbd>wheel</kbd> <kbd>+</kbd> <kbd>−</kbd></span><em>send more or fewer goons</em>
           <span><kbd>R</kbd> <kbd>Shift+R</kbd></span><em>hire 1 or 5 goons</em>
           <span><kbd>K</kbd></span><em>build a racket</em>
           <span><kbd>U</kbd></span><em>undo (not after a fight)</em>
           <span><kbd>Space</kbd></span><em>end the night</em>
           <span><kbd>H</kbd></span><em>rules, any time</em></div>`,
-        p: `<b>Tip:</b> take neutral blocks first, keep your HQ guarded, and read the 📰 street news for tomorrow's event.` },
+        p: `<b>Tip:</b> take neutral blocks first, keep your HQ guarded, and read the 📰 paper: it names each rival's next target.` },
     ];
   }
 

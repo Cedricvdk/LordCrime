@@ -72,7 +72,7 @@
   }
 
   // ---------- game ----------
-  function newGame(cfg, seed) {
+  function newGame(cfg, seed, opts) { // opts.difficulty: set BEFORE night 1's intents are picked (js/ai.js reads s.difficulty)
     KEEP1 = cfg.combat.keepOne ? 1 : 0;
     seed = seed == null ? (Math.random() * 1e9) | 0 : seed;
     const r = rng(seed);
@@ -99,6 +99,7 @@
       events: [], stats: players.map(() => ({ hits: 0, taken: 0, recruited: 0, peakTiles: 1,
         rolls: 0, upsets: 0, loots: 0, rackets: 0, builds: 0, hqTaken: 0, contracts: 0 })),
     };
+    if (opts && opts.difficulty) s.difficulty = opts.difficulty;
     drawNext(s);
     pickIntents(s);
     startTurn(s);
