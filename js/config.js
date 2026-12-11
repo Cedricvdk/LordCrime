@@ -74,16 +74,41 @@
       commitP: 0.4,                // a rival attacks its intent at these odds or better (else it drops it); odds come in 1/36 steps
       comfortP: 0.55,              // ...and recruits up to these odds when it can afford to (0.55 -> 21/36: a real gamble, so defending pays)
       pickP: 0.6,                  // it names a block it could take at these odds at dawn, if it has one
-      // Headline copy for the paper (WO-20261211-0907-6 fills these). Key = intent.headline.
+      // Headline copy for the paper. Key = intent.headline (today the picker sets it to intent.reason).
       // Placeholders: {boss} rival name, {block} block name, {owner} target owner ("you", a rival's name, or "nobody").
+      // {owner} is filled when the paper renders, so it can read "you" even under a 'hit' key: no "{owner} is/has".
+      // Upper-case placeholders ({BLOCK}) give upper-case values. The paper shows one line, about 40 characters.
+      // Per reason: a list of variants. ui.js headlineFor() uses the first until a seeded pick is wired up.
+      // hq/leader come only from Rosa, income only from Silk, contract/threat only from the Deacon; hit/grab from anyone.
       headlines: {
-        hq:       '{boss} is going after {owner}\'s HQ',          // placeholder
-        leader:   '{boss} wants to cut {owner} down to size at the {block}', // placeholder
-        hit:      '{boss} is coming for {owner}\'s {block}',       // placeholder
-        income:   '{boss} has eyes on the money at the {block}',    // placeholder
-        contract: '{boss} wants the marked {block}',                // placeholder
-        threat:   '{boss} wants {owner} off the {block}, too close to home', // placeholder
-        grab:     '{boss} is moving on the {block}',                // placeholder
+        hq:       ['{boss} marches on {owner}\'s HQ', '{boss} wants {owner}\'s head', '{boss} vows to burn {owner} out', '{boss} goes for {owner}\'s throat'],
+        leader:   ['{boss} takes aim at {owner}', '{boss} picks a fight with {owner}', '{boss} wants {owner} off the top', '{boss} sends {owner} a message'],
+        hit:      ['{boss} has a beef with {owner}', '{boss} makes a play for the {block}', '{boss} wants {owner}\'s {block}', 'Trouble brews at the {block}'],
+        income:   ['{boss} smells profit at the {block}', '{boss} wants a cut of the {block}', '{boss} counts the {block} money', '{boss} has a price on the {block}'],
+        contract: ['{boss} prays over the marked {block}', '{boss} claims the marked {block}', '{boss} passes the plate at the {block}', '{boss} blesses the marked {block}'],
+        threat:   ['{boss}: {owner} came too close', '{boss} wants {owner} off his step', '{boss} will cast {owner} out', '{boss} draws a line at the {block}'],
+        grab:     ['{boss} eyes the {block}', '{boss} moves on the {block}', '{boss} wants the {block}', '{boss} sends the boys to the {block}'],
+        // One voice per personality (CONFIG.players[].ai), by target: take = open block, hit = a rival's block,
+        // you = the player's block, hitHQ = a boss's HQ. Not read yet: the picker needs to set the key and pick a
+        // variant with s.rand so the Daily City reads the same for everyone.
+        aggressive: { // Mama Rosa: blunt, violent
+          take:  ['{boss} swears the {block} is hers', '{boss} sends the boys to the {block}', '{boss} wants the {block}. Tonight.', '{boss}: "The {block} is mine"'],
+          hit:   ['{boss} gunning for {owner}', '{boss} brings bats to the {block}', '{boss} vows to bust {owner}', '{boss} to {owner}: get out'],
+          you:   ['{boss} gunning for your {block}', '{boss} swears you lose the {block}', '{boss} to you: hand it over', '{boss} names you. You\'re next'],
+          hitHQ: ['{boss} marches on {owner}\'s HQ', '{boss} wants {owner}\'s head', '{boss} vows to burn {owner} out', '{boss} goes for {owner}\'s throat'],
+        },
+        greedy: { // Silk Malone: money
+          take:  ['{boss} smells profit at the {block}', '{boss} prices up the {block}', '{boss} counts the {block} money', '{boss} has a buyer for the {block}'],
+          hit:   ['{boss} wants a cut of the {block}', '{boss} calls in {owner}\'s debts', '{boss} audits {owner}\'s books', '{boss} says {owner} owes him'],
+          you:   ['{boss} wants a cut of your {block}', '{boss} calls in your {block}', '{boss} says you owe him', '{boss} has a price on your {block}'],
+          hitHQ: ['{boss} forecloses on {owner}\'s HQ', '{boss} wants {owner}\'s safe', '{boss} calls in {owner}\'s HQ', '{boss} closes {owner}\'s account'],
+        },
+        cautious: { // The Deacon: pious, patient
+          take:  ['{boss} prays over the {block}', '{boss} lays hands on the {block}', '{boss} vows to save the {block}', '{boss} waited. Now the {block}'],
+          hit:   ['{boss} preaches against {owner}', '{boss} will save the {block}', '{boss} casts {owner} out', '{boss} lights a candle for {owner}'],
+          you:   ['{boss} prays for your {block}', '{boss} lights a candle for you', '{boss} forgives you. Not the {block}', '{boss} will cast you out'],
+          hitHQ: ['{boss} reads {owner} the last rites', '{boss} calls {owner} to judgment', '{boss} knocks at {owner}\'s door', '{boss} says {owner}\'s house falls'],
+        },
       },
     },
 

@@ -1,6 +1,6 @@
 # TURF (v4)
 
-A 10-minute mob-boss strategy game for the browser. You play three AI bosses on a generated city of winding streets: 12 nights in three eras, most points wins.
+A 10-minute mob-boss strategy game for the browser. You play against three AI bosses on a generated city of winding streets: 12 nights in three eras, most points wins. Every dawn the paper prints where each rival will strike that night, so you can dig in or hit first.
 
 Every day brings a new **Daily City**: everyone gets the same map that day. **New city** gives you a random one, a `?seed=N` link opens a shared city, and the end screen has **Copy result** to share your finish. It plays on a phone too: tap your block, tap a glowing block for the odds, tap again to attack.
 

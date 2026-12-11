@@ -1,6 +1,6 @@
 # TURF — design doc (v4)
 
-**Pitch:** You're a mob boss in a city of winding streets. Take it block by block and outscore three rival bosses over three eras.
+**Pitch:** You're a mob boss in a city of winding streets. Take it block by block and outscore three rival bosses over three eras. Every dawn the paper prints where each rival will strike that night.
 **Target:** about 10 minutes, 12 nights in 3 eras, on a 20×14 city. **Mode:** 1 player vs 3 AI bosses (Easy/Normal/Hard).
 **Daily City:** the default game uses the day's seed, so everyone plays the same city. "New city" is random, `?seed=N` opens a shared city, and the end screen copies your result to share.
 v3 (the 10×10 grid with elimination) is archived in `archive/v3/` and still playable.
@@ -25,6 +25,7 @@ Sources: `docs/feedback-r4.md` (critic) and `docs/research-r2.md` (comparable ga
    - **Hold the corner:** the last goon never leaves its block.
    - **On a roll:** win by 4 or more and your crew can strike again.
 4. **Dawn.** Contracts pay out, eras are scored, and the next street news arrives (announced a night ahead, escalating by era).
+   - **The paper names each rival's target.** Every rival picks one block next to its turf, and the paper prints it under "Tonight on the street", in that boss's voice. You move first. Each rival then hits its named block before anything else, once, unless its odds have got too long. So you can stack goons there, hit the rival first, or take the block before they do.
 
 ## Winning
 - **End of each era (nights 4, 8, 12):** points for turf rank (5/3/1/0) and income rank (4/2/1/0).
