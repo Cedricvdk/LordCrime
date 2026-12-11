@@ -1,6 +1,6 @@
 # TURF (v4)
 
-A 10-minute mob-boss strategy game for the browser. You play against three AI bosses on a generated city of winding streets: 12 nights in three eras, most points wins. Every block has its own name, and every dawn the paper prints which one each rival will hit that night ("Mama Rosa brings bats to the Velvet Room"), so you can dig in or hit first. Once a night you can pay $6 to tip off the paper: a rival's strike on you turns onto another boss in its reach, and that rival leaves you alone that night.
+A 10-minute mob-boss strategy game for the browser. You play against three AI bosses on a generated city of winding streets: 12 nights in three eras, most points wins. Every block has its own name, and every dawn the paper prints which one each rival will hit that night ("Mama Rosa brings bats to the Velvet Room"), so you can dig in or hit first. Once a night you can pay $6 to tip off the paper when a rival is coming for one of your blocks, or racing you for an open block next to yours. The rival turns on another boss in its reach, or, if there's none, chases a rumour to an open block away from you. Either way it leaves you alone that night.
 
 Every day brings a new **Daily City**: everyone gets the same map that day. **New city** gives you a random one, a `?seed=N` link opens a shared city, and the end screen has **Copy result** to share your finish. It plays on a phone too: tap your block, tap a glowing block for the odds, tap again to attack.
 

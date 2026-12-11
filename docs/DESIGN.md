@@ -26,8 +26,8 @@ Sources: `docs/feedback-r4.md` (critic) and `docs/research-r2.md` (comparable ga
    - **On a roll:** win by 4 or more and your crew can strike again.
 4. **Dawn.** Contracts pay out, eras are scored, and the next street news arrives (announced a night ahead, escalating by era).
    - **The paper names each rival's target.** Every rival picks one block next to its turf, and the paper prints it under "Tonight on the street", in that boss's voice. You move first. Each rival then hits its named block before anything else, once, unless its odds have got too long. So you can stack goons there, hit the rival first, or take the block before they do.
-   - **The tip-off.** Once a night, for $6 (`intents.tipCost`), you can turn one rival's strike on you onto another boss's block in that rival's reach. That rival leaves you alone that night, and the paper reprints its headline.
-   - **Named blocks.** Every block gets a name at city generation ("the Velvet Room", "Pier 9", from `CONFIG.names` by block type, seeded, never repeated in a city), so the paper and the log point at places, not block types.
+   - **The tip-off.** Once a night, for $6 (`intents.tipCost`), you can turn away one rival that is striking one of your blocks or racing you for an open block next to yours. It goes for another boss's block in its reach; if there is none, it chases a rumour to an open block that doesn't border you. That rival leaves you alone that night, and the paper reprints its headline.
+   - **Named blocks.** Every block gets a name at city generation ("the Velvet Room", "Salt Wharf", from `CONFIG.names` by block type, seeded, never repeated in a city), so the paper and the log point at places, not block types.
 
 ## Winning
 - **End of each era (nights 4, 8, 12):** points for turf rank (5/3/1/0) and income rank (4/2/1/0).
