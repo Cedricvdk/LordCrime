@@ -102,60 +102,69 @@
       headlines: {
         hq:       ['{boss} marches on {owner}\'s HQ', '{boss} wants {owner}\'s head', '{boss} vows to burn {owner} out', '{boss} goes for {owner}\'s throat'],
         leader:   ['{boss} takes aim at {owner}', '{boss} picks a fight with {owner}', '{boss} wants {owner} off the top', '{boss} sends {owner} a message'],
-        hit:      ['{boss} has a beef with {owner}', '{boss} makes a play for {block}', '{boss} wants {owner}\'s {block}', 'Trouble brews at {block}'],
-        income:   ['{boss} smells profit at {block}', '{boss} wants a cut of {block}', '{boss} counts {block} money', '{boss} has a price on {block}'],
+        hit:      ['{boss} has a beef with {owner}', '{boss} makes a play for {block}', '{boss} wants {block} off {owner}', 'Trouble brews at {block}'],
+        income:   ['{boss} smells profit at {block}', '{boss} wants a cut of {block}', '{boss} counts the take at {block}', '{boss} has a price on {block}'],
         contract: ['{boss} prays over {block} (marked)', '{boss} claims {block} (marked)', '{boss} passes the plate at {block}', '{boss} blesses {block} (marked)'],
         threat:   ['{boss}: {owner} came too close', '{boss} wants {owner} off his step', '{boss} will cast {owner} out', '{boss} draws a line at {block}'],
         grab:     ['{boss} eyes {block}', '{boss} moves on {block}', '{boss} wants {block}', '{boss} sends the boys to {block}'],
-        // WO-20261211-1005-1: a tipped strike (intent.tipped). PLACEHOLDERS: the copy-editor rewrites them (WO-5).
+        // WO-20261211-1005-1: a tipped strike (intent.tipped): the player sold the rival a new target. {owner} is
+        // always another boss here (a tip only points at owned blocks), never "you" or "nobody".
         tipped:   ['{boss} hears {owner} talked', '{boss} turns on {owner}', 'A tip sends {boss} to {block}', '{boss} changes plans: {block}'],
         // One voice per personality (CONFIG.players[].ai), by target: take = open block, hit = a rival's block,
         // you = the player's block, hitHQ = a boss's HQ. Not read yet: the picker needs to set the key and pick a
         // variant with s.rand so the Daily City reads the same for everyone.
         aggressive: { // Mama Rosa: blunt, violent
-          take:  ['{boss} swears {block} is hers', '{boss} sends the boys to {block}', '{boss} wants {block}. Tonight.', '{boss}: "The {block} is mine"'],
+          take:  ['{boss} swears {block} is hers', '{boss} sends the boys to {block}', '{boss} wants {block}. Tonight.', '{boss} puts {block} on her list'],
           hit:   ['{boss} gunning for {owner}', '{boss} brings bats to {block}', '{boss} vows to bust {owner}', '{boss} to {owner}: get out'],
           you:   ['{boss} gunning for {block}', '{boss} swears you lose {block}', '{boss} to you: hand it over', '{boss} names you. You\'re next'],
           hitHQ: ['{boss} marches on {owner}\'s HQ', '{boss} wants {owner}\'s head', '{boss} vows to burn {owner} out', '{boss} goes for {owner}\'s throat'],
-          tipped: ['{boss} hears {owner} talked. Bats out.', '{boss} turns her boys on {block}', '{boss} got a tip about {owner}', '{boss} swings round to {block}'],
+          tipped: ['{boss} hears {owner} talked. Bats out.', '{boss} turns her boys on {block}', 'A tip about {owner}. {boss} is coming', '{boss} swings round to {block}'],
         },
         greedy: { // Silk Malone: money
-          take:  ['{boss} smells profit at {block}', '{boss} prices up {block}', '{boss} counts {block} money', '{boss} has a buyer for {block}'],
+          take:  ['{boss} smells profit at {block}', '{boss} prices up {block}', '{boss} counts the take at {block}', '{boss} has a buyer for {block}'],
           hit:   ['{boss} wants a cut of {block}', '{boss} calls in {owner}\'s debts', '{boss} audits {owner}\'s books', '{boss} says {owner} owes him'],
           you:   ['{boss} wants a cut of {block}', '{boss} calls in {block}', '{boss} says you owe him', '{boss} has a price on {block}'],
           hitHQ: ['{boss} forecloses on {owner}\'s HQ', '{boss} wants {owner}\'s safe', '{boss} calls in {owner}\'s HQ', '{boss} closes {owner}\'s account'],
-          tipped: ['{boss} hears {owner} is short', '{boss} reprices: {block}', '{boss} got a better offer on {block}', '{boss} calls in {owner} instead'],
+          tipped: ['{boss} hears {owner} is short', '{boss} shops at {block} instead', '{boss} calls in {owner} instead', '{boss} finds a bargain at {block}'],
         },
         cautious: { // The Deacon: pious, patient
           take:  ['{boss} prays over {block}', '{boss} lays hands on {block}', '{boss} vows to save {block}', '{boss} waited. Now {block}'],
           hit:   ['{boss} preaches against {owner}', '{boss} will save {block}', '{boss} casts {owner} out', '{boss} lights a candle for {owner}'],
           you:   ['{boss} prays for {block}', '{boss} lights a candle for you', '{boss} forgives you. Not {block}', '{boss} will cast you out'],
           hitHQ: ['{boss} reads {owner} the last rites', '{boss} calls {owner} to judgment', '{boss} knocks at {owner}\'s door', '{boss} says {owner}\'s house falls'],
-          tipped: ['{boss} hears {owner} has sinned', '{boss} is told of {owner}\'s sins', '{boss} turns his eyes to {block}', 'A confession sends {boss} to {block}'],
+          tipped: ['{boss} hears {owner} has sinned', 'A confession sends {boss} to {block}', '{boss} turns his eyes to {block}', '{boss} will judge {owner} tonight'],
         },
       },
     },
 
     // WO-20261211-1005-3: every block gets its own name at city generation (tile.name, seeded, unique per city).
-    // PLACEHOLDER lists: the copy-editor rewrites them (WO-5). A name with {n} is a numbered stem ("Pier {n}" ->
-    // "Pier 9") and can be used again with another number; when a list runs out only its stems are reused
-    // (no stem: the name gets a number). Names carry their own article ("the Velvet Room", "Pier 9").
+    // A name with {n} is a numbered stem ("Pier {n}" -> "Pier 9") and can be used again with another number;
+    // when a list runs out only its stems are reused (no stem: the name gets a number). Names carry their own
+    // article ("the Velvet Room", "Pier 9"). Sized to the most a 20x14 city deals (2000 seeds): tenement 29,
+    // shop 23, club 22, park 6, docks 4, hq 4, casino 3, bridge 3. Keep names short: a paper row cuts at ~45 chars.
     names: {
       tenement: ['Tanner\'s Row', 'Coldwater Court', 'Brickyard Lane', 'Saint Jude\'s Row', 'the Rookery', 'Ashgate Flats',
-        'Hollis Yard', 'Cinder Alley', 'Larkspur Terrace', 'the Warrens', 'Gallows Court', 'Pickett Street', 'Ward {n}'],
+        'Hollis Yard', 'Cinder Alley', 'Larkspur Terrace', 'the Warrens', 'Gallows Court', 'Pickett Street', 'Soot Street',
+        'Kettle Lane', 'Rag Row', 'Paddock Street', 'Orphan\'s Court', 'Ironmonger Row', 'Dray Lane', 'the Tenters',
+        'Hob Lane', 'Widow\'s Walk', 'Lamplighter Row', 'Cooper\'s Yard', 'Rookwood Flats', 'Greyfriar Court',
+        'Bellwether Lane', 'Tallow Street', 'Mission Row', 'Ward {n}'],
       shop:     ['Kessler\'s Corner', 'the Arcade', 'Market Cross', 'Haberdasher Row', 'Dunmore Street', 'the Bazaar',
-        'Copper Street', 'Halloran\'s', 'the Exchange', 'Button Row', 'Gilt Street', 'the Pawn Row', '{n} Market Street'],
+        'Copper Street', 'the Cigar Store', 'Button Row', 'Gilt Street', 'Pawnbroker\'s Row', 'Fenwick\'s Drugs', 'Ostrow\'s Deli',
+        'the Five & Dime', 'Bergman\'s Furs', 'Lacey\'s Hats', 'Corso Street', 'the Corn Exchange', 'Tobacco Row',
+        'Novak\'s Butchers', 'Grogan\'s Tools', 'Clipper Row', 'Weller\'s Fish', 'Spice Row', '{n} Market St'],
       club:     ['the Velvet Room', 'the Copper Kettle', 'the Gilded Cage', 'the Starlight', 'the Crow\'s Nest', 'the Blackbird',
-        'the Moth & Lantern', 'the Low Note', 'the Peacock', 'the Back Door', 'the Tin Whistle', 'the Red Lantern', 'Club {n}'],
-      casino:   ['the Lucky Seven', 'the Golden Wheel', 'the Crown & Dice', 'the High Card', 'the Grand Meridian', 'the Ace of Clubs',
-        'the Double Eagle', 'the Last Chance', 'the Royal Palm', 'the Gilt Edge', 'the Fortune House', 'the Snake Eyes'],
+        'the Moth & Lantern', 'the Low Note', 'the Peacock', 'the Back Door', 'the Tin Whistle', 'the Red Lantern',
+        'the Blue Hour', 'the Hush Room', 'the Gin Cellar', 'the Night Owl', 'the Jade Door', 'the Tuxedo', 'the Sly Fox',
+        'the Half Moon', 'the Ruby Lounge', 'the Brass Rail', 'the Swan Song', 'the Quiet Word', 'Club {n}'],
+      casino:   ['the Lucky Seven', 'the Golden Wheel', 'the Crown & Dice', 'the High Card', 'the Meridian', 'the Ace of Clubs',
+        'the Double Eagle', 'the Last Chance', 'the Royal Palm', 'the Gilt Edge', 'the Fortune House', 'the Long Shot'],
       docks:    ['Salt Wharf', 'the Coal Quay', 'Tarry Landing', 'Barrow Wharf', 'the Fish Market', 'Customs Quay',
-        'Rope Walk', 'the Boatyard', 'Lantern Pier', 'Gull Point', 'Pier {n}'],
-      bridge:   ['the Iron Bridge', 'the Old Span', 'the Toll Bridge', 'Weaver\'s Bridge', 'Saint Brendan\'s Bridge', 'the Swing Bridge',
+        'Rope Walk', 'the Boatyard', 'Grain Pier', 'Gull Point', 'Pier {n}'],
+      bridge:   ['the Iron Bridge', 'the Old Span', 'the Toll Bridge', 'Weaver\'s Bridge', 'Saint Ann\'s Span', 'the Swing Bridge',
         'the Ferry Bridge', 'the Drawbridge', 'the Rail Bridge', 'the Stone Arch', 'the Chain Bridge', 'the High Bridge'],
       hq:       ['the Mansion', 'the Townhouse', 'the Back Office', 'the Big House', 'the Brownstone', 'the Villa',
-        'the Penthouse', 'the Manor', 'the Counting House', 'the Old Hotel', 'the Funeral Parlour', 'the Bakery'],
-      park:     ['Founders\' Green', 'the Commons', 'Willow Park', 'Lantern Gardens', 'the Old Cemetery', 'the Rail Yard',
+        'the Penthouse', 'the Manor', 'the Counting House', 'the Old Hotel', 'the Funeral Home', 'the Bakery'],
+      park:     ['Founders\' Green', 'the Commons', 'Willow Park', 'Holloway Gardens', 'the Old Cemetery', 'the Rail Yard',
         'the Gasworks', 'Mercy Gardens', 'the Quarry', 'the Bandstand', 'the Reservoir', 'the Orchard'],
     },
 
