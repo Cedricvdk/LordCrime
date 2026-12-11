@@ -2,7 +2,7 @@
 // TURF v4 balance sim: bot-vs-bot games, headless.
 //   node tools/sim.js [games=200] [seed] [--p0=greedy|aggressive|cautious|turtle|dumb] [--all=cautious]
 //                     [--seats=aggressive,greedy,cautious,greedy] [--rotate] [--difficulty=easy|normal|hard] [--d0=normal]
-//                     [--override=heat.max=12,eras.income=5/3/1/0]
+//                     [--override=economy.overheadFrom=12,eras.income=5/3/1/0]
 //   --rotate   rotate the line-up one seat per game, so every personality plays every seat
 //   --test     difficulty check: normal seat 0 vs 3 easy (> 32% wins), vs 3 hard (< 20%)
 // 'dumb' = the design critic's naive policy: grab the best income-per-cost block at even-ish odds.
@@ -38,14 +38,13 @@ function dumbTurn(s, pid, count) {
       for (const x of Engine.neighbors(s, t.id)) {
         const d = s.tiles[x]; if (d.owner === pid || !Engine.passable(s, d)) continue;
         const pw = d.goons + Engine.defBonus(s, d), hq = Engine.isHQ(s, d);
-        const val = cfg.tiles[d.type].income * (d.owner >= 0 ? 2 : 1) + (hq ? 200 : 0) + 0.5, heat = d.owner < 0 ? 1 : hq ? 3 : 2;
-        out.push({ from: t.id, to: x, f, need: pw + 1, rc: Engine.recruitCostAt(s, t), score: val / (pw * 3 + heat * 1.5 + 0.5) });
+        const val = cfg.tiles[d.type].income * (d.owner >= 0 ? 2 : 1) + (hq ? 200 : 0) + 0.5, risk = d.owner < 0 ? 1 : hq ? 3 : 2;
+        out.push({ from: t.id, to: x, f, need: pw + 1, rc: Engine.recruitCostAt(s, t), score: val / (pw * 3 + risk * 1.5 + 0.5) });
       }
     }
     return out.sort((a, b) => b.score - a.score);
   };
   for (let k = 0; k < 60 && !s.over; k++) {
-    if (p.heat >= 6 && p.bribes < cfg.heat.bribesPerNight && p.cash >= Engine.bribeCost(s)) { Engine.bribe(s, pid); count(); continue; }
     const c = cands();
     const feas = c.find(o => o.f >= o.need);
     if (feas) { Engine.move(s, pid, feas.from, feas.to, feas.need); count(); continue; }
@@ -57,12 +56,13 @@ function dumbTurn(s, pid, count) {
   if (!s.over) Engine.endTurn(s);
 }
 
-const BUCKETS = [[1, 2], [3, 4], [5, 8], [9, 16], [17, 24]];
+const MAXN = cfg.eras.nights * cfg.eras.count, LATE = Math.round(MAXN * 2 / 3);
+const BUCKETS = [[1, 2], [3, 4], [5, 8], [9, 16], [17, 24]].filter(([a]) => a <= MAXN).map(([a, z]) => [a, Math.min(z, MAXN)]);
 function run(diffs) {
   const R = {
     wins: Array(N).fill(0), reasons: {}, lengths: [], persWins: {}, persSeats: {}, st: {}, builds: {},
     contact: [], capR: BUCKETS.map(() => [0, 0]), winPts: [], margin: [], notEra1: 0, era1: 0,
-    contracts: 0, hqFalls: 0, elims: 0, acts: [], dumbActs: [], paintAfter16: 0, t0: Date.now(),
+    contracts: 0, era1Contract: 0, hqFalls: 0, elims: 0, acts: [], dumbActs: [], paintAfter16: 0, t0: Date.now(),
   };
   for (let g = 0; g < GAMES; g++) {
     const rot = flags.rotate ? g % N : 0;
@@ -70,12 +70,13 @@ function run(diffs) {
     const c = JSON.parse(JSON.stringify(cfg)); c.players.forEach((p, i) => { p.ai = seats[i]; });
     const s = Engine.newGame(c, SEED0 + g * 7919);
     s.players.forEach((p, i) => { p.difficulty = diffs[i]; });
-    let acts = 0, guard = 0, contact = 0, era1Lead = -1;
+    let acts = 0, guard = 0, contact = 0, era1Lead = -1, e1c = 0;
     const drain = () => Engine.drainEvents(s).forEach(e => {
       if (e.type === 'capture') { const b = BUCKETS.findIndex(([a, z]) => e.night >= a && e.night <= z); if (b >= 0) { R.capR[b][1]++; if (e.prevOwner >= 0) R.capR[b][0]++; } }
       if (e.type === 'build') R.builds[e.kind] = (R.builds[e.kind] || 0) + 1;
       if (e.type === 'contract' && e.pid >= 0) R.contracts++;
       if (e.type === 'hqFall') R.hqFalls++;
+      if (e.type === 'nightStart' && e.era === 0 && e.contract >= 0) e1c = 1;
       if (e.type === 'eliminated') R.elims++;
       if (e.type === 'era' && e.era === 0) { const st = e.standings.filter(x => x.turf != null); era1Lead = st.sort((a, b) => b.turf - a.turf)[0].pid; }
     });
@@ -88,11 +89,12 @@ function run(diffs) {
       drain();
       if (a.type === 'end') { R.acts.push(acts); acts = 0; } else acts++;
     }
-    R.contact.push(contact || 25);
+    R.contact.push(contact || MAXN + 1);
+    R.era1Contract += e1c;
     R.wins[s.winner]++;
     R.reasons[s.winReason] = (R.reasons[s.winReason] || 0) + 1;
     R.lengths.push(Math.min(s.night, Engine.maxNights(s)));
-    if (s.winReason === 'owns the city' && s.night > 16) R.paintAfter16++;
+    if (s.winReason === 'owns the city' && s.night > LATE) R.paintAfter16++;
     const pts = s.players.map(p => p.points).sort((a, b) => b - a);
     R.winPts.push(s.players[s.winner].points); R.margin.push(s.players[s.winner].points - (pts[0] === s.players[s.winner].points ? pts[1] : pts[0]));
     if (era1Lead >= 0) { R.era1++; if (era1Lead !== s.winner) R.notEra1++; }
@@ -113,12 +115,12 @@ function report(R, diffs) {
   console.log(`TURF v4 sim: ${GAMES} games, seed ${SEED0}, seats [${lineup.map((p, i) => p + '/' + diffs[i]).join(', ')}]${flags.rotate ? ' rotated' : ''}${flags.override ? ', override ' + flags.override : ''} (${((Date.now() - R.t0) / 1000).toFixed(1)}s)`);
   console.log('win rate per seat:   ' + R.wins.map((w, i) => `#${i} ${flags.rotate ? '' : lineup[i] + ' '}${pct(w)}`).join(' | '));
   console.log('win rate per pers.:  ' + Object.keys(R.persSeats).map(p => `${p} ${(100 * (R.persWins[p] || 0) / R.persSeats[p]).toFixed(1)}% of ${R.persSeats[p]}`).join(' | '));
-  console.log('win reasons:         ' + Object.entries(R.reasons).map(([k, v]) => `${k} ${pct(v)}`).join(' | ') + `   (painted after night 16: ${pct(R.paintAfter16)})`);
+  console.log('win reasons:         ' + Object.entries(R.reasons).map(([k, v]) => `${k} ${pct(v)}`).join(' | ') + `   (painted after night ${LATE}: ${pct(R.paintAfter16)})`);
   console.log(`game length nights:  avg ${f1(avg(R.lengths))}, median ${med(R.lengths)}   points: winner avg ${f1(avg(R.winPts))}, lead over 2nd avg ${f1(avg(R.margin))}`);
   console.log(`first rival contact: median night ${med(R.contact)}, avg ${f1(avg(R.contact))}   rival share of captures by nights ` + BUCKETS.map(([a, z], i) => `${a}-${z}:${share(R.capR[i][0], R.capR[i][1])}`).join(' '));
-  console.log(`per player per game: raids ${per('raids')}, bribes ${per('bribes')}, hits ${per('hits')}, taken ${per('taken')}, loots ${per('loots')}, contracts ${per('contracts')}, HQs taken ${per('hqTaken')}`);
+  console.log(`per player per game: hits ${per('hits')}, taken ${per('taken')}, loots ${per('loots')}, contracts ${per('contracts')}, HQs taken ${per('hqTaken')}`);
   console.log('builds per player:   ' + Object.entries(R.builds).map(([k, v]) => `${k} ${(v / PN).toFixed(2)}`).join(', ') + `   per game: contracts paid ${(R.contracts / GAMES).toFixed(1)}, HQ falls ${(R.hqFalls / GAMES).toFixed(1)}, eliminations ${(R.elims / GAMES).toFixed(2)}`);
-  console.log(`winner was not the era-1 turf leader: ${share(R.notEra1, R.era1)}`);
+  console.log(`winner was not the era-1 turf leader: ${share(R.notEra1, R.era1)}   games with a contract in era 1: ${pct(R.era1Contract)}`);
   console.log(`actions per AI turn: avg ${f1(avg(R.acts))}, max ${Math.max(0, ...R.acts)}` + (R.dumbActs.length ? `   per dumb (human-like) turn: avg ${f1(avg(R.dumbActs))}` : ''));
 }
 

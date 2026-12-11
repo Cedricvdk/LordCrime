@@ -32,8 +32,8 @@
     }));
     const players = cfg.players.map((p, i) => ({
       id: i, name: p.name, color: p.color, ai: p.ai,
-      cash: cfg.start.cash + ((cfg.start.seatCash || [])[i] || 0), heat: 0, alive: true, hq: city.hqs[i], points: 0,
-      eliminatedBy: -1, eliminatedNight: 0, bribes: 0,
+      cash: cfg.start.cash + ((cfg.start.seatCash || [])[i] || 0), alive: true, hq: city.hqs[i], points: 0,
+      eliminatedBy: -1, eliminatedNight: 0,
     }));
     players.forEach(p => { const t = tiles[p.hq]; t.owner = p.id; t.goons = cfg.start.hqGoons; });
     // unused HQ slots (fewer than 4 players) become tenements
@@ -45,7 +45,7 @@
       adj: city.adj,
       night: 1, current: 0, over: false, winner: -1, winReason: '',
       era: 0, event: 'quiet', nextEvent: 'quiet', contract: -1, nextContract: -1,
-      events: [], stats: players.map(() => ({ hits: 0, taken: 0, raids: 0, bribes: 0, recruited: 0, peakTiles: 1,
+      events: [], stats: players.map(() => ({ hits: 0, taken: 0, recruited: 0, peakTiles: 1,
         rolls: 0, upsets: 0, loots: 0, rackets: 0, builds: 0, hqTaken: 0, contracts: 0 })),
     };
     drawNext(s);
@@ -114,18 +114,8 @@
     return { gross, payroll, net, paying: pay.length };
   }
 
-  function heatForecast(s, pid) {
-    const h = s.cfg.heat, p = s.players[pid];
-    let extra = 0;
-    owned(s, pid).forEach(t => { extra += (s.cfg.tiles[t.type].heatDecay || 0) + ((biz(s, t) || {}).heatDecay || 0); });
-    const decay = h.decay + extra;
-    return { decay, delta: -decay, raidChance: raidChance(s, p.heat) };
-  }
-
-  const raidChance = (s, heat) => Math.max(0, Math.min(1, Math.min(heat, s.cfg.heat.max) * s.cfg.heat.raidChancePerHeat));
   const eventById = (s, id) => s.cfg.events.find(e => e.id === id) || {};
   const curEvent = s => eventById(s, s.event);
-  const bribeCost = s => Math.round(s.cfg.heat.bribeCost * (curEvent(s).bribeMult || 1));
   const eraOf = (s, night) => Math.min(s.cfg.eras.count - 1, Math.floor((night - 1) / s.cfg.eras.nights));
   const maxNights = s => s.cfg.eras.nights * s.cfg.eras.count;
 
@@ -156,7 +146,6 @@
   function startTurn(s) {
     const pid = s.current, p = s.players[pid];
     s.tiles.forEach(t => { if (t.owner === pid) t.tired = 0; });
-    p.bribes = 0;
     const inc = incomeOf(s, pid, true);
     p.cash += inc.net;
     emit(s, 'turnStart', { pid, income: inc.net, payroll: inc.payroll, cash: p.cash });
@@ -164,13 +153,8 @@
 
   function endTurn(s) {
     if (s.over) return { ok: false, reason: 'game over' };
-    const pid = s.current, p = s.players[pid], h = s.cfg.heat;
-    // heat: roll for a raid on the heat you end your night with, then the nightly cool-down
-    const chance = raidChance(s, p.heat);
-    if (chance > 0 && s.rand() < chance) raid(s, pid);
-    const f = heatForecast(s, pid);
-    p.heat = Math.max(0, Math.min(h.max, p.heat + f.delta));
-    emit(s, 'turnEnd', { pid, heat: p.heat });
+    const pid = s.current;
+    emit(s, 'turnEnd', { pid });
 
     // next alive player in tonight's order; past the last one, dawn breaks and a new night starts
     const seq = s.players.map((_, i) => i);
@@ -186,18 +170,9 @@
     return { ok: true };
   }
 
-  // The Feds go after the boss with the most blocks (ties: most points, then lowest seat).
-  function fedsTarget(s) {
-    const alive = s.players.filter(q => q.alive);
-    if (!alive.length) return -1;
-    alive.sort((a, b) => owned(s, b.id).length - owned(s, a.id).length || b.points - a.points || a.id - b.id);
-    return alive[0].id;
-  }
-
-  // Between nights: Feds, contract payout, era scoring, then tomorrow's news.
+  // Between nights: contract payout, era scoring, then tomorrow's news.
   function dawn(s) {
     const ev = curEvent(s), done = s.night - 1; // the night that just ended
-    if (ev.fedsRaid) { const t = fedsTarget(s); if (t >= 0) raid(s, t, 'feds'); }
     if (ev.contract && s.contract >= 0) {
       const t = s.tiles[s.contract];
       if (t.owner >= 0) {
@@ -246,30 +221,6 @@
     return best;
   }
 
-  // What a raid would hit right now (UI shows it, AI prices it).
-  function raidStackTiles(s, pid) { return owned(s, pid).sort((a, b) => b.goons - a.goons).slice(0, s.cfg.heat.raidStacks).filter(t => t.goons > 0); }
-  function raidRacketTiles(s, pid) {
-    return owned(s, pid).filter(t => t.biz === 'racket').sort((a, b) => tileIncome(s, b) - tileIncome(s, a)).slice(0, s.cfg.heat.raidRackets || 0);
-  }
-  function raid(s, pid, by) {
-    const h = s.cfg.heat, p = s.players[pid];
-    const hit = [];
-    raidStackTiles(s, pid).forEach(t => {
-      const lost = Math.ceil(t.goons / 2);
-      t.goons -= lost; t.tired = Math.min(t.tired, t.goons); hit.push({ tile: t.id, lost });
-    });
-    raidRacketTiles(s, pid).forEach(t => { t.biz = null; hit.push({ tile: t.id, lost: 0, racket: true }); });
-    p.heat = h.raidResetTo;
-    s.stats[pid].raids++;
-    emit(s, 'raid', { pid, hit, by: by || 'cops' });
-  }
-
-  function addHeat(s, pid, n) {
-    const p = s.players[pid];
-    p.heat = Math.min(s.cfg.heat.max, p.heat + n); // n already includes the event multiplier
-    emit(s, 'heat', { pid, delta: n, heat: p.heat });
-  }
-
   // ---------- actions ----------
   const notMine = (s, pid, t) => (s.over || pid !== s.current) ? 'not your turn' : (!t || t.owner !== pid) ? 'not your turf' : null;
 
@@ -283,19 +234,6 @@
     s.stats[pid].recruited += n;
     emit(s, 'recruit', { pid, tile: tileId, n, cost: n * cost, cash: p.cash });
     return { ok: true, n };
-  }
-
-  function bribe(s, pid) {
-    const p = s.players[pid], h = s.cfg.heat;
-    if (s.over || pid !== s.current) return { ok: false, reason: 'not your turn' };
-    if (p.heat <= 0) return { ok: false, reason: 'no heat' };
-    if (p.bribes >= h.bribesPerNight) return { ok: false, reason: 'already bribed tonight' };
-    const cost = bribeCost(s);
-    if (p.cash < cost) return { ok: false, reason: 'not enough cash' };
-    p.cash -= cost; p.heat = Math.max(0, p.heat - h.bribeAmount);
-    p.bribes++; s.stats[pid].bribes++;
-    emit(s, 'bribe', { pid, heat: p.heat, cash: p.cash });
-    return { ok: true };
   }
 
   // Put a business on a block you own: racket | safehouse | front (one per block).
@@ -341,18 +279,16 @@
     if (!passable(s, d)) return { ok: false, reason: 'blocked' };
     if (n == null) n = fresh(a);
     if (n < 1 || n > fresh(a)) return { ok: false, reason: 'no fresh goons' };
-    if (d.owner === pid) return { ok: true, kind: 'move', n, win: true, winP: 1, survivors: n, heat: 0 };
+    if (d.owner === pid) return { ok: true, kind: 'move', n, win: true, winP: 1, survivors: n };
     const bonus = defBonus(s, d);
     const power = d.goons + bonus;
     const hq = isHQ(s, d);
-    const h = s.cfg.heat, ev = curEvent(s), tt = s.cfg.tiles[d.type];
-    const heatRaw = (d.owner === -1 ? h.takeNeutral : hq ? h.hitHQ : h.hitRival) + (tt.takeHeat || 0);
-    const heat = Math.min(h.max, Math.round(heatRaw * (ev.heatMult || 1)));
+    const ev = curEvent(s);
     const kind = d.owner === -1 ? 'take' : hq ? 'hitHQ' : 'hit';
     const atkBonus = ev.attackBonus || 0;
     const o = fightOdds(s, n, d.goons, bonus, atkBonus);
     return {
-      ok: true, kind, n, power, bonus, heat, atkBonus,
+      ok: true, kind, n, power, bonus, atkBonus,
       winP: o.winP, win: o.winP >= 0.5,
       survivors: Math.round(o.expSurv), survMin: o.survMin, survMax: o.survMax, momentumP: o.momentumP,
       defenderLeft: Math.round(o.expKeep),
@@ -373,7 +309,6 @@
       return { ok: true, result: pv };
     }
     const prevOwner = d.owner;
-    if (pv.heat) addHeat(s, pid, pv.heat);
     const die = s.cfg.combat.die;
     const ra = 1 + Math.floor(s.rand() * die), rd = 1 + Math.floor(s.rand() * die);
     const A = n + ra + pv.atkBonus, Dv = pv.power + rd, margin = A - Dv;
@@ -457,11 +392,14 @@
   }
 
   const Engine = {
-    newGame, endTurn, recruit, bribe, build, canBuild, racket, move, previewMove, fightOdds, tileIncome,
-    curEvent, eventById, raidChance, bribeCost, fedsTarget, raidStackTiles, raidRacketTiles, defBonus, recruitCostAt, isHQ,
-    neighbors, owned, fresh, incomeOf, heatForecast, connectedSet, targetsFrom, distances,
+    newGame, endTurn, recruit, build, canBuild, racket, move, previewMove, fightOdds, tileIncome,
+    curEvent, eventById, defBonus, recruitCostAt, isHQ,
+    neighbors, owned, fresh, incomeOf, connectedSet, targetsFrom, distances,
     walkableCount, mostTurf, leader, eraStandings, eraOf, maxNights, passable, rng,
     drainEvents: s => s.events.splice(0, s.events.length),
+    // UI compat stubs: remove after WO-4 (ui.js / fx.js / tutorial.js still call these; the rules no longer have police)
+    fedsTarget: () => -1, raidStackTiles: () => [], raidRacketTiles: () => [], raidChance: () => 0, // UI compat stubs: remove after WO-4
+    bribe: () => ({ ok: false, reason: 'gone' }), bribeCost: () => 0, heatForecast: () => ({ decay: 0, delta: 0, raidChance: 0 }), // UI compat stubs: remove after WO-4
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Engine;
   else root.Engine = Engine;

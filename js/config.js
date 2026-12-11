@@ -5,14 +5,13 @@
 (function (root) {
   const CONFIG = {
     map: {
-      cols: 26, rows: 18,          // fine cell grid; districts are grown on it
+      cols: 20, rows: 14,          // fine cell grid; districts are grown on it (WO-20261211-0809-1: was 26x18)
       blockSizes: [1, 2, 2, 3, 3, 3, 4, 4, 5, 6], // cells per district (random pick)
       river: true, bridges: 3,     // a river splits the city; bridges are chokepoints
       casinos: 3,                  // the richest districts nearest the centre
       parks: 6,                    // impassable districts
-      precincts: 0,                // round 6: cut along with heat (they only existed to cool it)
       hqInset: 0.28,               // HQs sit this far in from each corner
-      minHqDistance: 5,            // steps between neighbouring HQs (at least)
+      minHqDistance: 4,            // steps between neighbouring HQs (at least; was 5)
       fairRadius: 4,               // fairness check: value of blocks within this many steps of each HQ
       fairness: 0.12,              // accept a city when HQ values differ by at most ~12%
       attempts: 60,
@@ -25,17 +24,19 @@
       club:     { label: 'Nightclub', income: 3, locals: 3, passable: true },
       casino:   { label: 'Casino',    income: 5, locals: 4, passable: true, incomeDice: [2, 6, -2] }, // pays 2d6-2
       docks:    { label: 'Docks',     income: 2, locals: 2, passable: true },                        // round 6: the $2-hire rule made no difference
-      precinct: { label: 'Precinct',  income: 0, locals: 5, passable: true, heatDecay: 2, takeHeat: 3 }, // buy the cops
+      precinct: { label: 'Precinct',  income: 0, locals: 0, passable: true }, // UI compat stubs: remove after WO-4 (ui.js tooltip reads it; never generated)
       bridge:   { label: 'Bridge',    income: 0, locals: 0, passable: true },
       hq:       { label: 'HQ',        income: 3, locals: 0, passable: true },
       park:     { label: 'Park',      income: 0, locals: 0, passable: false },
     },
 
-    start: { cash: 16, hqGoons: 7, seatCash: [0, 1, 3, 4] }, // later seats get catch-up cash (moving first is an edge)
+    // WO-20261211-0809-1 (12 nights, small city): was cash 16, hqGoons 7, seatCash [0,1,3,4]. On the small map
+    // catch-up cash made seat 3 the favourite (31%); equal cash puts every seat at 24-27% (--rotate, 600 games).
+    start: { cash: 24, hqGoons: 8, seatCash: [0, 0, 0, 0] },
 
     economy: {
       recruitCost: 3,              // $ per goon (docks are cheaper)
-      overheadFrom: 16,            // payroll: each block past this many costs `overhead` $ a night
+      overheadFrom: 12,            // payroll: each block past this many costs `overhead` $ a night (was 16 on the 26x18 city)
       overhead: 4,                 // round 4: earlier, steeper payroll stops a sheltered boss snowballing
       connectedOnly: true,         // only blocks connected to your HQ pay (cut rivals off!)
     },
@@ -51,42 +52,26 @@
 
     // Businesses: one per block. Round 6 cut the safehouse (no measurable effect in the sims).
     business: {
-      racket:    { label: 'Racket',    key: 'K', cost: 8, incomeMult: 2, loot: 8, text: '2× income. The Feds shut it, and whoever takes the block loots $8.' },
+      racket:    { label: 'Racket',    key: 'K', cost: 10, incomeMult: 2, loot: 8, text: '2× income. Whoever takes the block loots $8.' },
     },
 
-    // Round 6: personal heat and random raids are OFF. The only police is the Feds street-news
-    // event, which raids the boss with the most blocks (announced a night ahead).
-    // raidStacks / raidRackets still say what a Feds raid hits. Set enabled:true and restore
-    // raidChancePerHeat 0.04, hitRival 2, hitHQ 3, bribesPerNight 1 to bring heat back.
-    heat: {
-      enabled: false,
-      max: 10,
-      raidChancePerHeat: 0,        // was 0.04: end of your night, raid chance = heat x this
-      takeNeutral: 0,
-      hitRival: 0,
-      hitHQ: 0,
-      decay: 2,                    // per night (+ precincts you own)
-      raidStacks: 3,               // a raid halves your N biggest crews
-      raidRackets: 2,              // ...and shuts down your N richest rackets
-      raidResetTo: 0,
-      bribeCost: 5,                // pay off the cops once a night...
-      bribeAmount: 4,              // ...and your heat drops by this much
-      bribesPerNight: 0,
-    },
+    // UI compat stubs: remove after WO-4 (ui.js reads this flag; the police rules are gone)
+    heat: { enabled: false },
 
     // Street news: one event per night, announced a night ahead. weight = [era1, era2, era3]
-    // (the deck escalates). Modifiers: attackBonus, heatMult, incomeMult, fedsRaid, contract.
+    // WO-20261211-0809-1: 4-night eras draw only 3 headlines in era 1, so quiet nights are rare and
+    // contracts lead era 1 (was quiet 5/4/3, contract 3/3/2): ~92% of games see an era-1 contract.
+    // (the deck escalates). Modifiers: attackBonus, incomeMult, contract.
     events: [
-      { id: 'quiet',     weight: [5, 4, 3], label: 'Quiet night', text: 'Nothing moving tonight.' },
-      { id: 'contract',  weight: [3, 3, 2], label: 'Contract',    text: 'Whoever holds the marked block at dawn collects $10 and 1 point.', contract: { cash: 10, points: 1 } },
+      { id: 'quiet',     weight: [1, 1, 1], label: 'Quiet night', text: 'Nothing moving tonight.' },
+      { id: 'contract',  weight: [5, 3, 2], label: 'Contract',    text: 'Whoever holds the marked block at dawn collects $10 and 1 point.', contract: { cash: 10, points: 1 } },
       { id: 'boom',      weight: [2, 2, 1], label: 'Boom times',  text: 'The money is flowing. All income +50%.', incomeMult: 1.5 },
       { id: 'gangwar',   weight: [1, 2, 3], label: 'Gang war',    text: 'Blood in the streets: +1 to every attack roll.', attackBonus: 1 },
-      { id: 'feds',      weight: [0, 2, 3], label: 'The Feds',    text: 'At dawn the Feds raid the boss with the most blocks.', fedsRaid: true },
     ],
 
     // Three eras; at the end of each, bosses score points by rank. Most points after the last era wins.
     eras: {
-      nights: 8, count: 3,         // 24 nights in all
+      nights: 4, count: 3,         // 12 nights in all (WO-20261211-0809-1: was 8 -> 24)
       turf:   [5, 3, 1, 0],        // points for 1st..4th most blocks
       income: [4, 2, 1, 0],        // points for 1st..4th income (the economic path)
       names: ['Prohibition', 'The Roaring Years', 'The Reckoning'],

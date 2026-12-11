@@ -153,9 +153,6 @@
         .sort((p, q) => (hqDist[a][p.id] + hqDist[b][p.id]) - (hqDist[a][q.id] + hqDist[b][q.id]))[0];
       if (pick) pick.type = 'docks';
     });
-    // precincts: middle distance from everyone
-    const precPool = free().filter(d => Math.min(...hqDist.map(h => h[d.id])) >= 3);
-    for (let k = 0; k < M.precincts && precPool.length; k++) precPool.splice(ri(precPool.length), 1)[0].type = 'precinct';
     // the rest: richer blocks toward the centre
     const maxR = Math.hypot(C / 2, R / 2);
     free().forEach(d => {

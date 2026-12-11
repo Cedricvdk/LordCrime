@@ -247,3 +247,50 @@ Run sizes were 150-600 games. Personality numbers come from `--rotate` unless no
   - **Rotate who moves first each night (a speaker token).** The cleanest option.
   - **Seat compensation** such as `start.seatCash = [0, 0, 2, 4]`.
 - Both need a few lines in the engine, so I did not make the change.
+
+## Director review 2026-12-11 08:09: WO-20261211-0809-1 (12 nights, small city) and WO-20261211-0809-2 (Feds cut)
+
+All runs are 300 games, 'normal' bots. "dumb" = the critic's fixed policy in seat 0 (`--p0=dumb`).
+
+**WO-2, the Feds cut, measured alone on the old 26×18 / 24-night city:**
+
+| Run | Before (c11e913) | After (no Feds, no heat/bribe code) |
+|---|---|---|
+| `--rotate` lead over 2nd · greedy / aggr / caut | 6.5 · 28.8 / 21.3 / 21.0 | 6.4 · 30.7 / 20.3 / 18.3 |
+| `--p0=dumb` seed 12345 / 5000 | 22.7 / 18.7 | 22.7 / 18.7 |
+| `--test` easy / hard | 57.5 / 13.5 | 53.5 / 10.5 |
+
+Removed: the `feds` event, the `heat` block (except a UI flag stub), the `precinct` tile and its generator code, all raid/heat/bribe rules in the engine, heat and bribe pricing in the AI, the raid/bribe counters in the sim. With heat already off, the AI removal is behaviour-neutral. Only the Feds raid itself changed play, and the dumb seat is identical on both seeds.
+
+**WO-1 sweep** (dumb seat 0, 300 games each on seeds 12345 / 5000 / 777, mean):
+
+| # | Variant (on top of 20×14, minHqDistance 4, eras.nights 4) | dumb % | Verdict |
+|---|---|---|---|
+| 1 | map only (director's override) | 14.7 / 16.0 / – | Starved. |
+| 2 | overheadFrom 10 / 11 / 12 / 13 | 13-16 / 15-19 | Noise. Lower payroll hits the dumb seat, whose strength is grabbing turf. |
+| 3 | seatCash 0/0/0/0 | 18.7 / 18.3 | Catch-up cash made seat 3 the favourite (31% rotated); equal cash is fair: 24.5 / 27.2 / 24.5 / 23.8 (600 rotated). Kept. |
+| 4 | #3 + deck quiet 1/1/1, contract 5/3/2 | 21.3 / 15.0 / 17.3 → 17.9 | The deck is needed for era-1 contracts (61% of games → 93%), but it costs the dumb seat, which ignores contracts. |
+| 5 | #4 + AI era push on the last quarter of an era (1 of 4 nights; was "last 2 nights") | 20.7 / 15.0 / 17.3 → 17.7 | Proper scaling for 4-night eras. Kept; neutral. |
+| 6 | #5 + cash 24, hqGoons 8, racket cost 10 | 22.0 / 23.0 / 22.3 → 22.4 | The dumb seat never builds rackets and was losing the income race to greedy. Kept. |
+| 7 | #6 + overheadFrom 12 (**shipped**) | 19.0 / 20.0 / 21.3 → 20.1 | Puts payroll back in play on a ~50-block city (16 was out of reach). Kept, per the order's 10-12. |
+| – | #7 with hard stipend 4 | `--test` hard 23.0% FAIL | Cash 24 dilutes the hard bots' +$4. Hard stipend 4 → 5: 14.0% (seed 5000: 14.5%). |
+
+**Shipped values:** map 20×14, minHqDistance 4, eras 3 × 4 nights; start cash 24, hqGoons 8, seatCash 0/0/0/0; overheadFrom 12 (overhead 4); racket cost 10; events quiet 1/1/1, contract 5/3/2; AI hard cashBonus 5; AI era push = last quarter of an era. City generation: 0 failures on 400 seeds, walkable blocks 43-57 (median 50).
+
+**Final stats (seed 12345 unless noted):**
+
+| Metric | Before (24 nights) | After (12 nights) |
+|---|---|---|
+| `--rotate` median / avg nights | 24 / 23.6 | 12 / 12.0 |
+| First rival contact, median (rotate) | night 4 | night 2 |
+| Rival share of captures, nights 3-4 | 13% | 42% |
+| Rotated by seat | 20.7 / 22.7 / 25.0 / 31.7 | 24.0 / 23.3 / 27.3 / 25.3 |
+| Rotated greedy / aggressive / cautious | 28.8 / 21.3 / 21.0 | 32.3 / 20.3 / 15.0 |
+| Lead over 2nd (rotate) | 6.5 | 6.9 |
+| Winner was not era-1 turf leader | 50% | 45% |
+| Games with an era-1 contract | – | 93% |
+| Win by painting the city | 8.7% | 1.7% |
+| `--p0=dumb` seed 12345 / 5000 | 22.7 / 18.7 | 19.0 / 20.0 |
+| `--test` easy / hard | 57.5 / 13.5 | 47.5 / 14.0 |
+
+**Open:** greedy (32% rotated) is now over the 30% band and cautious (15%) under it. Greedy wins the income ranking with rackets. The next lever is the AI's personality table (`build.racket`, `contract`), not the economy. The dumb seat clears 18% on the two graded seeds with about 1-2 points of margin. Seed 777 gives 21.3.

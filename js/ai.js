@@ -1,7 +1,7 @@
 // =====================================================================
 //  TURF AI v4 — heuristic bot bosses for the district-graph city.
 //  Every call scores the obvious options on the current board and returns ONE action:
-//    AI.planNext(state, pid) -> {type:'recruit'|'move'|'build'|'bribe'|'end', ...}
+//    AI.planNext(state, pid) -> {type:'recruit'|'move'|'build'|'end', ...}
 //    AI.apply(state, action) -> engine result
 //  Attacks are chosen on expected value with Engine.fightOdds. Personalities differ in
 //  STRATEGY: what a block is worth to them, what they build, and how they guard.
@@ -12,24 +12,23 @@
   // Strategy table ($-ish units; 1 point is worth `point` dollars).
   //  minP/comfort: lowest odds it attacks at / odds it tops up to    turf: value per block (turf rank)
   //  income: weight of block income (income rank)   hq: appetite for rival HQs   hit: bonus for hurting rivals
-  //  contract: appetite for contracts/docks/precincts   build: appetite per business kind
-  //  garrison: how hard it guards   risk: fear of being hit back   heat: heat aversion
-  //  leader: multiplier vs the points leader   bribeRaid: bribes once raid chance reaches this
+  //  contract: appetite for contracts/docks   build: appetite per business kind
+  //  garrison: how hard it guards   risk: fear of being hit back   leader: multiplier vs the points leader
   const PERSONALITIES = {
     aggressive: { minP: 0.58, comfort: 0.80, turf: 5.5, income: 0.8, hq: 1.2, hit: 3, contract: 0.8,
-      build: { racket: 0.5, safehouse: 0.4, front: 0.7 }, garrison: 0.8, risk: 0.3, heat: 0.7, leader: 1.5, bribeRaid: 0.24 },
+      build: { racket: 0.5, safehouse: 0.4, front: 0.7 }, garrison: 0.8, risk: 0.3, leader: 1.5 },
     greedy:     { minP: 0.54, comfort: 0.80, turf: 5, income: 1.6, hq: 0.8, hit: 2, contract: 1.0,
-      build: { racket: 1.6, safehouse: 1.0, front: 1.3 }, garrison: 1.0, risk: 0.5, heat: 1.0, leader: 1.3, bribeRaid: 0.16 },
+      build: { racket: 1.6, safehouse: 1.0, front: 1.3 }, garrison: 1.0, risk: 0.5, leader: 1.3 },
     cautious:   { minP: 0.54, comfort: 0.82, turf: 5, income: 1.1, hq: 0.9, hit: 2, contract: 1.6,
-      build: { racket: 0.8, safehouse: 1.4, front: 1.2 }, garrison: 1.2, risk: 0.5, heat: 1.1, leader: 1.4, bribeRaid: 0.2 },
+      build: { racket: 0.8, safehouse: 1.4, front: 1.2 }, garrison: 1.2, risk: 0.5, leader: 1.4 },
     turtle:     { minP: 0.95, comfort: 0.99, turf: 2, income: 1.0, hq: 0.2, hit: 0, contract: 0.5,     // sim-only baseline
-      build: { racket: 1.0, safehouse: 2.0, front: 1.0 }, garrison: 3, risk: 2, heat: 3, leader: 1, bribeRaid: 0.08 },
+      build: { racket: 1.0, safehouse: 2.0, front: 1.0 }, garrison: 3, risk: 2, leader: 1 },
   };
   // Difficulty (state.difficulty, or players[i].difficulty per seat; default 'normal').
   const DIFFICULTY = {
-    easy:   { skip: 0.35, noise: 0.6, leader: false, bribeRaid: -0.08, garrison: 0.7, minP: 0.05, builds: false, cashBonus: 0 },
-    normal: { skip: 0,    noise: 0,   leader: true,  bribeRaid: 0,     garrison: 1,   minP: 0,    builds: true,  cashBonus: 0 },
-    hard:   { skip: 0,    noise: 0,   leader: true,  bribeRaid: 0,     garrison: 1,   minP: 0,    builds: true,  cashBonus: 4 }, // round 6: 3 -> 4 keeps --test's hard check under 20% without heat
+    easy:   { skip: 0.35, noise: 0.6, leader: false, garrison: 0.7, minP: 0.05, builds: false, cashBonus: 0 },
+    normal: { skip: 0,    noise: 0,   leader: true,  garrison: 1,   minP: 0,    builds: true,  cashBonus: 0 },
+    hard:   { skip: 0,    noise: 0,   leader: true,  garrison: 1,   minP: 0,    builds: true,  cashBonus: 5 }, // round 6: 3 -> 4; WO-0809-1: 4 -> 5 (start cash 16 -> 24 diluted the stipend; --test hard was 23%)
   };
   const POINT = 10;                // $ value of one point
   const MAX_ACTIONS = 60;          // hard cap per turn -> always ends
@@ -40,13 +39,12 @@
     const D = DIFFICULTY[pl.difficulty || s.difficulty] || DIFFICULTY.normal;
     const B = PERSONALITIES[pl.ai] || PERSONALITIES.greedy;
     const P = Object.assign({}, B, { build: Object.assign({}, B.build) });
-    P.garrison *= D.garrison; P.bribeRaid += D.bribeRaid; P.minP += D.minP;
+    P.garrison *= D.garrison; P.minP += D.minP;
     if (!D.leader) P.leader = 1;
     if (ev.attackBonus) { P.minP -= 0.05; P.hit += 1; }               // gang war: strike
-    if (ev.heatMult) { P.minP += 0.04; P.heat *= 1.2; }               // crackdown: lie low, keep moving
-    // era clock: the last two nights of an era are a turf push
+    // era clock: the last quarter of an era is a turf push (2 of 8 nights, 1 of 4)
     const left = s.cfg.eras.nights - ((s.night - 1) % s.cfg.eras.nights);
-    if (left <= 2) { P.turf *= 1.6; P.minP -= 0.03; }
+    if (left <= Math.max(1, Math.round(s.cfg.eras.nights / 4))) { P.turf *= 1.6; P.minP -= 0.03; }
     P.eraLeft = left;
     P.D = D;
     return P;
@@ -119,7 +117,6 @@
     const horizon = Math.max(2, Math.min(6, nightsLeft(s)));
     let v = P.turf + incomeOfTile(s, t) * horizon * P.income;
     if (tt.recruitCost) v += 4 * P.contract;                                      // docks: cheap goons
-    if (tt.heatDecay) v += (ctx.me.heat >= 4 ? 8 : 3) * P.contract;              // precinct: cool down
     const pay = (s.cfg.events.find(e => e.contract) || {}).contract;
     if (pay && X === s.contract) v += (pay.cash + pay.points * POINT) * P.contract;          // paid at dawn
     if (pay && X === s.nextContract) v += (pay.cash + pay.points * POINT) * 0.4 * P.contract;
@@ -137,21 +134,6 @@
     return v;
   }
 
-  function raidLoss(s, pid) {
-    const cost = s.cfg.economy.recruitCost;
-    const goons = Engine.raidStackTiles(s, pid).reduce((a, t) => a + Math.ceil(t.goons / 2), 0) * cost;
-    const rk = Engine.raidRacketTiles(s, pid).reduce((a, t) => a + s.cfg.business.racket.cost * 0.7, 0);
-    return goons + rk;
-  }
-  function heatCost(s, pid, add, P, ctx) {
-    const h = s.cfg.heat, p = ctx.me;
-    const canBribe = p.bribes < h.bribesPerNight && p.cash >= Engine.bribeCost(s) + 4;
-    const room = Math.max(0, h.max - p.heat);
-    // a bribe wipes heat, so tonight's heat is cheap while one is still available
-    const perPoint = canBribe ? 0.3 : h.raidChancePerHeat * ctx.raidLoss;
-    return (Math.min(add, room) * perPoint + add * 0.3) * P.heat;
-  }
-
   // ---------- the planner ----------
   function bestAttack(s, pid, P, ctx) {
     const cost = s.cfg.economy.recruitCost, ev = Engine.curEvent(s), atkBonus = ev.attackBonus || 0;
@@ -166,8 +148,6 @@
       const d = s.tiles[X], bonus = Engine.defBonus(s, d);
       const value = tileValue(s, pid, X, P, ctx);
       const threat = threatOf(s, X, pid, false);
-      const heatRaw = (d.owner === -1 ? s.cfg.heat.takeNeutral : Engine.isHQ(s, d) ? s.cfg.heat.hitHQ : s.cfg.heat.hitRival) + (s.cfg.tiles[d.type].takeHeat || 0);
-      const heat = Math.round(heatRaw * (ev.heatMult || 1));
       for (const id of Engine.neighbors(s, X)) {
         const src = s.tiles[id];
         if (src.owner !== pid) continue;
@@ -183,7 +163,7 @@
           const back = threat ? Engine.fightOdds(s, threat, surv, 0, 0).winP : 0;
           const mom = o.momentumP * Math.min(surv, 3) * cost * 0.5;
           const evv = o.winP * value * (1 - back * P.risk * 0.6) + mom + dmg
-            - lost * cost * (P.goon || 1) - heatCost(s, pid, heat, P, ctx) - recruit * rc * 0.1;
+            - lost * cost * (P.goon || 1) - recruit * rc * 0.1;
           if (!best || evv > best.ev) {
             best = { ev: evv, action: recruit ? { type: 'recruit', pid, tile: src.id, n: recruit }
               : { type: 'move', pid, from: src.id, to: X, n } };
@@ -252,8 +232,8 @@
       const keepP = exposed ? 1 - Engine.fightOdds(s, Math.max(1, threat), t.goons, Engine.defBonus(s, t), 0).winP * 0.7 : 1;
       // rackets only deep inside your turf: a racket on the front is a gift of $8 to a rival
       const deep = !Engine.neighbors(s, t.id).some(n => s.tiles[n].owner !== pid && Engine.neighbors(s, n).some(m => { const o = s.tiles[m].owner; return o >= 0 && o !== pid; }));
-      if (inc && !exposed && deep) consider(t, 'racket', inc * (B.racket.incomeMult - 1) * left * keepP * (1 - ctx.raidP * 0.5));
-      if (B.front) consider(t, 'front', (B.front.income * left + B.front.heatDecay * left * 0.2) * keepP + (ctx.me.heat >= 5 ? 3 : 0));
+      if (inc && !exposed && deep) consider(t, 'racket', inc * (B.racket.incomeMult - 1) * left * keepP);
+      if (B.front) consider(t, 'front', B.front.income * left * keepP);
       if (B.safehouse && exposed && threat) {
         const v = ctx.me.hq === t.id ? 60 : incomeOfTile(s, t) * 4 + (t.id === s.contract ? 20 : 0) + cutLoss(s, pid, t.id) * 2;
         const now = Engine.fightOdds(s, threat, t.goons, Engine.defBonus(s, t), 0).winP;
@@ -296,15 +276,6 @@
     return spend >= rc ? { type: 'recruit', pid, tile: best.t.id, n: Math.max(1, Math.floor(spend / rc / 2)) } : { type: 'end', pid };
   }
 
-  function wantBribe(s, pid, P, ctx) {
-    const p = ctx.me, h = s.cfg.heat;
-    if (p.heat <= 0 || p.bribes >= h.bribesPerNight || p.cash < Engine.bribeCost(s)) return false;
-    let chance = Engine.raidChance(s, p.heat);
-    const nx = Engine.eventById(s, s.nextEvent);
-    if ((nx.fedsRaid || Engine.curEvent(s).fedsRaid) && s.players.every(q => !q.alive || q.id === pid || q.heat <= p.heat)) chance += 0.5;
-    return chance >= P.bribeRaid && chance * Math.max(ctx.raidLoss, 12) * P.heat >= Engine.bribeCost(s) * 0.5;
-  }
-
   function planNext(s, pid) {
     const end = { type: 'end', pid };
     if (s.over || s.current !== pid || !s.players[pid].alive) return end;
@@ -315,14 +286,13 @@
 
     const P = settings(s, pid), me = s.players[pid];
     const mine = Engine.owned(s, pid);
-    const ctx = { step: c.n, me, mine, myGoons: mine.reduce((a, t) => a + t.goons, 0), conn: Engine.connectedSet(s, pid), raidLoss: raidLoss(s, pid),
-      raidP: Engine.raidChance(s, me.heat), hqDist: Engine.distances(s, me.hq) };
+    const ctx = { step: c.n, me, mine, myGoons: mine.reduce((a, t) => a + t.goons, 0), conn: Engine.connectedSet(s, pid),
+      hqDist: Engine.distances(s, me.hq) };
     ctx.hqThreat = hqThreat(s, pid, ctx);
     // gang up on the points leader once they pull ahead
     const lead = Engine.leader(s);
     ctx.lead = lead !== pid && s.players[lead].points + Engine.owned(s, lead).length / 6 >= me.points + mine.length / 6 + 2 ? lead : -1;
-    ctx.reserve = (me.heat >= 3 && me.bribes < s.cfg.heat.bribesPerNight ? Engine.bribeCost(s) : 0)
-      + (Engine.eventById(s, s.nextEvent).attackBonus ? 6 : 0);
+    ctx.reserve = (Engine.eventById(s, s.nextEvent).attackBonus ? 6 : 0);
     const spend = me.cash - ctx.reserve;
 
     // 1. HQ in danger -> guard it first.
@@ -342,13 +312,12 @@
     const mv = consolidate(s, pid, P, ctx);
     if (mv) return mv;
 
-    // 5. Guard, build, bank, bribe.
+    // 5. Guard, build, bank.
     const df = defend(s, pid, P, ctx, spend);
     if (df) return df;
     if (bb && bb.gain > s.cfg.business[bb.action.kind].cost * 1.3) return bb.action;
     const bk = bank(s, pid, P, ctx, spend);
     if (bk) return bk;
-    if (wantBribe(s, pid, P, ctx)) return { type: 'bribe', pid };
     // 6. Idle cash is loot for whoever takes your HQ: turn it into muscle where it's needed.
     if (spend >= 15) return muscle(s, pid, P, ctx, spend - 8);
     return end;
@@ -368,7 +337,6 @@
       case 'move': return Engine.move(s, a.pid, a.from, a.to, a.n);
       case 'build': return Engine.build(s, a.pid, a.tile, a.kind);
       case 'racket': return Engine.build(s, a.pid, a.tile, 'racket');
-      case 'bribe': return Engine.bribe(s, a.pid);
       default: return Engine.endTurn(s);
     }
   }
