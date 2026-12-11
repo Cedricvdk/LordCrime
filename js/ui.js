@@ -49,6 +49,8 @@
   let sel = -1;                // selected tile id
   let sendN = null;            // null = all fresh goons
   let hover = -1;              // hovered tile id
+  let armed = -1;              // touch: target tapped once (odds shown); a second tap commits
+  let touchUI = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches); // last input was a finger/pen
   let aiBusy = false, fast = false, spaceHeld = false;
   let heatPeek = false;        // hovering the heat meter / bribe button
   let undoStack = [];          // snapshots of this night's human actions; cleared by any fight (no re-rolls)
@@ -248,6 +250,7 @@
     const { cols: C, rows: R, cell } = S.map;
     seedWarp();
     svg = mk('svg', { id: 'city', viewBox: `-0.6 -0.6 ${C + 1.2} ${R + 1.2}`, preserveAspectRatio: 'xMidYMid meet' }, board);
+    $('boardWrap').style.setProperty('--map-ar', `${C + 1.2} / ${R + 1.2}`); // phone layout sizes the map box from this
     buildDefs(mk('defs', null, svg));
     mk('rect', { class: 'asphalt', x: -0.6, y: -0.6, width: C + 1.2, height: R + 1.2, rx: 0.5 }, svg);
     // water
@@ -643,13 +646,13 @@
     const p = me(), n = S.night;
     const anyMove = Engine.owned(S, HUMAN).some(t => Engine.fresh(t) > 0 && Engine.targetsFrom(S, HUMAN, t.id).length);
     if (n === 1) {
-      if (!coach.took && sel < 0) return `① <b>Left-click</b> your 🎩 HQ to select it.`;
-      if (!coach.took) return `② <b>Right-click</b> a glowing block to attack it. The % is your chance to win.`;
+      if (!coach.took && sel < 0) return touchUI ? `① <b>Tap</b> your 🎩 HQ to select it.` : `① <b>Left-click</b> your 🎩 HQ to select it.`;
+      if (!coach.took) return touchUI ? `② <b>Tap</b> a glowing block to see your odds, <b>tap again</b> to attack.` : `② <b>Right-click</b> a glowing block to attack it. The % is your chance to win.`;
       if (anyMove) return `③ Keep taking blocks while you have fresh goons.`;
       return `④ Out of fresh goons. Press <b>End Night</b> (${K('Space')}) to get paid.`;
     }
     if (n === 2) return !coach.hired ? `You have $${p.cash}. Select a block and press ${K('R')} to hire a goon: $${S.cfg.economy.recruitCost}.`
-      : `📰 Street news (top right) shows tonight's event and tomorrow's.`;
+      : `📰 Street news (${window.matchMedia && matchMedia('(max-width: 700px)').matches ? 'under the map, tap to open' : 'top right'}) shows tonight's event and tomorrow's.`;
     if (n === 3 && !coach.built) return `Select a block deep in your turf. Press ${K('K')} for a racket: ${S.cfg.business.racket.incomeMult}× income.`;
     return null;
   }
@@ -661,11 +664,11 @@
     else if (aiBusy) h = `${S.players[S.current].name} is moving. Hold ${K('Space')} or press Skip to fast-forward.`;
     else if (sel < 0) {
       const anyFresh = Engine.owned(S, HUMAN).some(t => Engine.fresh(t) > 0);
-      h = anyFresh ? `Left-click one of your blocks. ${K('Space')} ends the night.`
+      h = anyFresh ? (touchUI ? `Tap one of your blocks. End Night when you're done.` : `Left-click one of your blocks. ${K('Space')} ends the night.`)
                    : `All your goons are tired. Select a block to hire or build, or press ${K('Space')} to end the night.`;
     } else {
       const t = S.tiles[sel], f = Engine.fresh(t);
-      h = f ? `Right-click a glowing block to send ${sendCount(t)}. Scroll to change how many. ${K('R')} hires.`
+      h = f ? (touchUI ? `Tap a glowing block twice to send ${sendCount(t)}. − + change how many.` : `Right-click a glowing block to send ${sendCount(t)}. Scroll to change how many. ${K('R')} hires.`)
             : `No fresh goons here. ${K('R')} hires one for $${hireCost(t)}.`;
     }
     if (S && myTurn()) {
@@ -801,7 +804,7 @@
     else sendN = null;
     flush();
   }
-  function select(id) { sel = id; sendN = null; }
+  function select(id) { sel = id; sendN = null; armed = -1; }
   function adjustSend(d) {
     if (sel < 0 || !myTurn()) return;
     const t = S.tiles[sel], f = Engine.fresh(t);
@@ -880,11 +883,21 @@
 
   // ---------- input ----------
   const tileFromEvent = e => { const g = e.target.closest && e.target.closest('.tile'); return g ? +g.dataset.id : -1; };
-  // Left click selects (your blocks) or deselects; right click on a glowing block moves/attacks.
+  // Mouse: left click selects (your blocks) or deselects; right click on a glowing block moves/attacks.
+  // Touch/pen: tap your block to select; tap a glowing block to see the odds, tap it again to commit.
+  const setTouch = on => { if (touchUI !== on) { touchUI = on; document.body.classList.toggle('touch', on); if (S) render(); } };
+  document.body.classList.toggle('touch', touchUI);
+  document.addEventListener('pointerdown', e => setTouch(e.pointerType === 'touch' || e.pointerType === 'pen'), true);
   board.addEventListener('click', e => {
     const id = tileFromEvent(e); if (id < 0 || !myTurn()) { if (myTurn()) { select(-1); render(); } return; }
     const t = S.tiles[id];
-    if (t.owner === HUMAN && id !== sel) select(id); else if (t.owner !== HUMAN) select(-1);
+    if (touchUI) hover = id;
+    if (touchUI && sel >= 0 && id !== sel && Engine.targetsFrom(S, HUMAN, sel).includes(id)) {
+      if (armed === id) { armed = -1; doMove(id); return; }
+      armed = id; hover = id; render(); return;
+    }
+    if (touchUI && id === sel) select(-1);
+    else if (t.owner === HUMAN && id !== sel) select(id); else if (t.owner !== HUMAN) select(-1);
     render();
   });
   board.addEventListener('contextmenu', e => {
@@ -895,9 +908,13 @@
   });
   board.addEventListener('mouseover', e => {
     const id = tileFromEvent(e);
+    if (touchUI && armed >= 0 && id !== armed) return; // a finger's emulated hover must not move the odds off the armed target
     if (id !== hover) { hover = id; if (sel >= 0 || (S && S.novice)) { renderBoard(); } renderTip(); }
   });
-  board.addEventListener('mouseleave', () => { hover = -1; renderTip(); });
+  board.addEventListener('mouseleave', () => { if (touchUI && armed >= 0) return; hover = -1; renderTip(); });
+  // phone layout hooks: the paper ticker opens on tap, the log hides behind a button
+  $('news').addEventListener('click', () => $('news').classList.toggle('open'));
+  if ($('logBtn')) $('logBtn').addEventListener('click', () => document.body.classList.toggle('show-log'));
   $('boardWrap').addEventListener('wheel', e => {
     if (sel < 0 || !myTurn()) return;
     e.preventDefault(); adjustSend(e.deltaY < 0 ? 1 : -1);

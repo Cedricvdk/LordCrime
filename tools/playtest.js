@@ -8,6 +8,8 @@
 //                           [--diff=normal] [--w=1366] [--h=768] [--fresh]
 //                           [--profile=grabber|newbie|builder] [--every]
 //  --every   also screenshot the start of every night (catches HQ falls, era cards)
+//  --touch   play like a phone: touch-enabled mobile context, taps only (no keyboard,
+//            no right-click): tap a block, tap a target twice, tap panel buttons
 //
 //  Profiles (how the bot plays — different people, different screens):
 //    grabber  hires on the front line, attacks anything >= 55%
@@ -26,7 +28,7 @@ const { chromium } = require('playwright');
 const arg = (k, d) => { const a = process.argv.find(x => x.startsWith('--' + k + '=')); return a ? a.split('=')[1] : (process.argv.includes('--' + k) ? true : d); };
 const OUT = path.resolve(arg('out', '/tmp/turf-playtest'));
 const NIGHTS = +arg('nights', 6), SEED = arg('seed', '42'), DIFF = arg('diff', null); // no --diff: keep what the start card preselects (Easy on a first game)
-const W = +arg('w', 1366), H = +arg('h', 768);
+const W = +arg('w', 1366), H = +arg('h', 768), TOUCH = !!arg('touch', false);
 const PROFILES = {
   grabber: { minWin: 0.55, bribeAt: 6, hireBig: 20, hireMin: 8, build: null },
   newbie:  { minWin: 0.80, bribeAt: 99, hireBig: 999, hireMin: 10, build: null },
@@ -39,8 +41,8 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html');
   fs.mkdirSync(OUT, { recursive: true });
   fs.readdirSync(OUT).filter(f => f.endsWith('.png')).forEach(f => fs.unlinkSync(path.join(OUT, f)));
   const browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: W, height: H } });
-  const log = { profile: PROF_NAME, seed: SEED, difficulty: DIFF, viewport: [W, H], errors: [], nights: [], shots: [] };
+  const page = await browser.newPage({ viewport: { width: W, height: H }, hasTouch: TOUCH, isMobile: TOUCH });
+  const log = { profile: PROF_NAME, seed: SEED, difficulty: DIFF, viewport: [W, H], touch: TOUCH, errors: [], nights: [], shots: [] };
   page.on('pageerror', e => log.errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') log.errors.push(m.text()); });
   let n = 0;
@@ -51,6 +53,23 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html');
     log.shots.push({ file: f, note: note || '' });
   };
   const overlayOpen = () => page.evaluate(() => !document.getElementById('overlay').classList.contains('hidden'));
+  // --touch: every input is a tap on the screen; otherwise mouse clicks and keys
+  const tapAt = async (x, y) => { await page.touchscreen.tap(x, y); await page.waitForTimeout(60); };
+  const tapSel = async css => {
+    const el = await page.$(css); if (!el || !(await el.isVisible())) return false;
+    const b = await el.boundingBox(); if (!b) return false;
+    await tapAt(b.x + b.width / 2, b.y + b.height / 2); return true;
+  };
+  const press = sel => TOUCH ? tapSel(sel) : page.click(sel);
+  const hire = big => TOUCH ? tapSel(big ? '#hire5' : '#hire1') : page.keyboard.press(big ? 'Shift+R' : 'r');
+  const build = kind => TOUCH ? tapSel(`#bizRow [data-kind="${kind === 'k' ? 'racket' : kind}"]`) : page.keyboard.press(kind);
+  const bribe = () => TOUCH ? tapSel('#bribeBtn') : page.keyboard.press('b');
+  const endNight = () => TOUCH ? tapSel('#endBtn') : page.keyboard.press('Space');
+  const deselect = async () => {
+    if (!TOUCH) return page.keyboard.press('Escape');
+    const id = await page.evaluate(() => TurfUI.sel);
+    if (id >= 0) { const p = await page.evaluate(i => TurfUI.point(i), id); await tapAt(p.x, p.y); } // tapping your selected block lets go of it
+  };
 
   if (arg('fresh', false)) { await page.goto(INDEX); await page.evaluate(() => localStorage.clear()); }
   await page.goto(INDEX);
@@ -60,18 +79,24 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html');
   // difficulty + seed, then start
   if (DIFF) { const diffBtn = await page.$(`[data-diff="${DIFF}"]`); if (diffBtn) await diffBtn.click(); }
   await page.fill('#seedIn', String(SEED));
-  await page.click('#ovGo');
+  await press('#ovGo');
   await page.waitForTimeout(600);
   await shot('night1', 'first look at the board, nothing selected');
 
   const moveBtn = await page.evaluate(() => (window.TurfUI && TurfUI.moveButton) || 'left');
+  let armed = -1; // touch: the target the bot already tapped once
   const clickTile = async (id, button) => {
     const p = await page.evaluate(i => TurfUI.point(i), id);
+    if (TOUCH) { // touch: tap your block to select (a tap on the selected one lets go); tap a target once for the odds, again to commit
+      if (button === moveBtn && button !== 'left') { if (armed !== id) { await tapAt(p.x, p.y); await page.waitForTimeout(120); } await tapAt(p.x, p.y); armed = -1; return; }
+      if (await page.evaluate(() => TurfUI.sel) !== id) await tapAt(p.x, p.y);
+      armed = -1; return;
+    }
     await page.mouse.move(p.x, p.y);
     await page.waitForTimeout(60);
     await page.mouse.click(p.x, p.y, { button: button || 'left' });
   };
-  const hoverTile = async id => { const p = await page.evaluate(i => TurfUI.point(i), id); await page.mouse.move(p.x, p.y); };
+  const hoverTile = async id => { const p = await page.evaluate(i => TurfUI.point(i), id); if (TOUCH) { await tapAt(p.x, p.y); armed = id; } else await page.mouse.move(p.x, p.y); }; // touch: the first tap on a target shows the odds
 
   // pick this night's attacks: best odds first, only decent ones
   const plan = () => page.evaluate(() => {
@@ -94,19 +119,19 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html');
   for (let night = 1; night <= NIGHTS; night++) {
     // wait for our turn (AI nights run between), clearing era / game-over cards
     for (let i = 0; i < 400; i++) {
-      if (await overlayOpen()) { await shot('overlay-n' + night, 'a card popped up'); await page.click('#ovGo'); await page.waitForTimeout(300); }
+      if (await overlayOpen()) { await shot('overlay-n' + night, 'a card popped up'); await press('#ovGo'); await page.waitForTimeout(300); }
       if (await page.evaluate(() => TurfUI.myTurn || TurfUI.state.over)) break;
-      if (await page.isVisible('#skipBtn')) await page.click('#skipBtn').catch(() => {});
+      if (await page.isVisible('#skipBtn')) await press('#skipBtn').catch(() => {});
       await page.waitForTimeout(150);
     }
     if (await page.evaluate(() => TurfUI.state.over)) break;
     await page.waitForTimeout(900); // era cards open ~0.7 s after the rivals finish
-    if (await overlayOpen()) { await shot('overlay-n' + night, 'a card popped up'); await page.click('#ovGo'); await page.waitForTimeout(300); }
+    if (await overlayOpen()) { await shot('overlay-n' + night, 'a card popped up'); await press('#ovGo'); await page.waitForTimeout(300); }
     if (arg('every', false)) await shot('start-n' + night, 'start of night ' + night);
     const acts = [];
     // the bot bribes when the raid chance is scary, like a careful player
     const st0 = await snapshot();
-    if (st0.heat >= PROF.bribeAt && st0.cash >= 5) { await page.keyboard.press('b'); acts.push('bribe'); }
+    if (st0.heat >= PROF.bribeAt && st0.cash >= 5) { await bribe(); acts.push('bribe'); }
     // builder: put a business on an interior block (no enemy next door)
     if (PROF.build) {
       const inner = await page.evaluate(() => {
@@ -116,10 +141,10 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html');
       });
       if (inner != null && st0.cash >= 12) {
         await clickTile(inner, 'left');
-        await page.keyboard.press(PROF.build[night % PROF.build.length]);
+        await build(PROF.build[night % PROF.build.length]);
         acts.push('build at ' + inner);
         if (!log.shots.some(x => x.file.includes('built'))) await shot('built', 'after building a business');
-        await page.keyboard.press('Escape');
+        await deselect();
       }
     }
     // hire with spare cash on the frontline block facing the softest target (keep $5 for a bribe)
@@ -136,12 +161,12 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html');
       await clickTile(front, 'left');
       for (let k = 0; k < 8; k++) {
         const c = (await snapshot()).cash;
-        if (c >= PROF.hireBig) await page.keyboard.press('Shift+R'); else if (c >= PROF.hireMin) await page.keyboard.press('r'); else break;
+        if (c >= PROF.hireBig) await hire(true); else if (c >= PROF.hireMin) await hire(false); else break;
         await page.waitForTimeout(80);
       }
       acts.push('hire at ' + front);
       if (night === 2) await shot('hired', 'after hiring goons on a frontline block');
-      await page.keyboard.press('Escape');
+      await deselect();
     }
     for (let k = 0; k < 6; k++) {
       const a = await plan();
@@ -157,11 +182,11 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html');
     }
     // spend leftover cash on goons at a frontline block
     const st = await snapshot();
-    if (st.cash >= 6) { const id = await page.evaluate(() => TurfUI.sel); if (id >= 0) { await page.keyboard.press('r'); acts.push('hire'); } }
+    if (st.cash >= 6) { const id = await page.evaluate(() => TurfUI.sel); if (id >= 0) { await hire(false); acts.push('hire'); } }
     if (night <= 3 || night === NIGHTS) await shot('end-of-night' + night, 'before pressing End Night');
     log.nights.push({ ...(await snapshot()), actions: acts });
-    await page.keyboard.press('Escape');
-    await page.keyboard.press('Space');
+    await deselect();
+    await endNight();
     await page.waitForTimeout(300);
     if (night === 1) await shot('rivals-moving', 'rivals take their turns');
   }

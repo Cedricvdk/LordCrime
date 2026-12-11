@@ -341,3 +341,78 @@ body.hide-build #bizRow { display: none; }
 .boss .fedtag { color: #9cc7ff; font-size: 12px; font-weight: 700; margin-left: 4px; }
 .ol.raidrisk.feds { stroke: #6ea8ff; stroke-width: .14; }
 .lbl.has-odds .odds { font-size: .24px; }
+
+/* ---------- phones: portrait layout and tap controls (WO-20261211-0809-3) ---------- */
+#logBtn { display: none; }
+#boardWrap, #sendPanel, #topbar, #side, #hint { touch-action: manipulation; -webkit-tap-highlight-color: transparent; } /* no double-tap zoom on tap-tap attacks */
+@media (max-width: 700px) {
+  #app { height: 100vh; height: 100dvh; }
+  #topbar { flex-wrap: wrap; height: auto; gap: 4px 8px; padding: 5px 8px; }
+  #topbar .brand { display: none; }
+  #topbar > * { order: 2; } #topbar > .stat { order: 0; }
+  #topbar::before { content: ""; order: 1; flex-basis: 100%; height: 0; } /* stats on row 1, buttons on row 2: the bar never jumps */
+  #topbar .stat { font-size: 13px; } #topbar .stat b { font-size: 16px; }
+  #topbar .btn { font-size: 13px; padding: 6px 8px; min-height: 34px; }
+  #topbar .btn.ghost { width: 34px; }
+  #topbar #undoBtn { width: auto; }
+  #topbar .btn.big { font-size: 14px !important; padding: 7px 12px !important; }
+  #turfbar { margin: 5px 6px 0; height: 16px; }
+  #turfMark span { font-size: 10px; }
+  /* map first, full width; everything else stacks underneath */
+  #main { display: contents; }
+  #boardWrap { order: 3; flex: none; margin: 6px 4px 0; aspect-ratio: var(--map-ar, 27.2 / 19.2); max-height: 62vh; }
+  #hint, #hint.coach { order: 4; height: auto; min-height: 30px; white-space: normal; text-align: center; padding: 4px 10px; font-size: 14px; line-height: 1.3; flex-wrap: wrap; }
+  #hint .skipTips { margin-left: 8px; padding: 4px; }
+  #side { order: 5; width: auto; flex: 1; min-height: 0; overflow-y: auto; padding: 4px 6px 8px; gap: 6px; }
+  #legend { display: none; }
+  /* the paper: a one-line ticker, tap to open */
+  #news { cursor: pointer; }
+  #news .paper { transform: none; padding: 4px 8px; position: relative; }
+  #news:not(.open) .paper { padding-right: 22px; }
+  #news:not(.open) .paper::after { content: "▾"; position: absolute; right: 7px; top: 4px; font-size: 12px; }
+  #news:not(.open) .mast, #news:not(.open) .item.next { display: none; }
+  #news:not(.open) .item { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #news:not(.open) .item .when { margin-right: 6px; }
+  #news:not(.open) .item b { margin-right: 6px; }
+  #news:not(.open) .item .mk { display: inline; margin-left: 4px; }
+  /* standings: a compact strip */
+  #rivals { flex-direction: row; gap: 4px; }
+  .boss { flex: 1 1 0; min-width: 0; grid-template-columns: 1fr auto; padding: 3px 5px; border-left-width: 3px; gap: 0 3px; }
+  .boss .chip { display: none; }
+  .boss .name { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .boss .name .blk { font-size: 11px; margin-left: 2px; }
+  .boss .name .fedtag { display: none; }
+  .boss .pts { font-size: 13px; }
+  .boss .nums, .boss .eranow, .boss:hover .nums, .boss:hover .eranow { display: none; }
+  .boss.acting { transform: translateY(-2px); }
+  .boss.acting .name::after { content: none; }
+  /* the log hides behind a button */
+  #logBtn { display: block; width: auto; align-self: flex-start; padding: 6px 12px; font-size: 13px; }
+  #log { display: none; }
+  body.show-log #log { display: flex; flex: none; max-height: 34vh; overflow-y: auto; justify-content: flex-start; }
+  /* the send panel docks to the bottom of the screen */
+  #sendPanel { position: fixed; left: 0 !important; right: 0; top: auto !important; bottom: 0; width: auto; z-index: 30; border-radius: 10px 10px 0 0; padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px)); gap: 6px; }
+  #sendPanel .ptitle { font-size: 15px; }
+  #sendPanel button { font-size: 15px; padding: 8px 8px; min-height: 40px; }
+  #sendPanel .send button { width: 48px; }
+  #sendPanel .send span { font-size: 16px; }
+  #sendPanel .bizBtn { padding: 4px 6px; }
+  #sendPanel .bizBtn kbd { display: none; }
+  /* odds tooltip: wrap inside the map */
+  #tip { white-space: normal; max-width: calc(100% - 8px); font-size: 13px; padding: 4px 8px; }
+  #tip .ladder { flex-wrap: wrap; }
+  #tip .ladder .lbl:last-child { display: none; }
+  #banner { font-size: 17px; padding: 4px 14px; }
+  body .fx-float { font-size: 13px; } body .fx-float.big { font-size: 19px; } /* map floaters scaled to the small map */
+  /* cards */
+  .card { padding: 16px 14px; width: 96vw; max-height: 96vh; }
+  .card h1 { font-size: 42px; letter-spacing: 8px; }
+  .card h2 { font-size: 24px; }
+  .card .row { flex-wrap: wrap; gap: 8px; }
+  .card .row .btn { min-height: 38px; }
+  .card input { flex: 1 1 120px; min-width: 0; width: auto; }
+  .card ul, .card ul.intro { font-size: 15px; padding-left: 18px; }
+  .card .stats { gap: 3px 10px; }
+  table.pts { font-size: 13px; }
+  .tut-keys span { white-space: normal; }
+}
