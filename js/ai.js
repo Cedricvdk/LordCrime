@@ -225,6 +225,42 @@
     return best && { tile: best.tile, reason: best.reason };
   }
 
+  // First-game race (WO-20261211-1204-1, CONFIG.intents.firstGameRace): in a first Easy game (s.novice: the coach
+  // still runs, set by js/ui.js; the sim never sets it) on nights 2-3, if no rival names a block of the player or an
+  // open block next to the player, ONE rival switches its intent to the best open block it can reach next to the
+  // player (else a player block it can take at pickP odds). Deterministic, no RNG draw, so the Daily City is unchanged.
+  function firstGameRace(s) {
+    const C = s.cfg.intents || {};
+    if (!C.firstGameRace || !s.novice || s.difficulty !== 'easy' || s.night < 2 || s.night > 3) return;
+    const H = s.players.findIndex(p => p.alive && !p.ai);
+    if (H < 0) return;
+    const nearH = X => Engine.neighbors(s, X).some(n => s.tiles[n].owner === H);
+    const onH = X => s.tiles[X].owner === H || (s.tiles[X].owner < 0 && nearH(X));
+    if (Object.values(s.intents).some(it => onH(it.tile))) return;
+    let best = null;
+    for (const pl of s.players) {
+      const it = s.intents[pl.id];
+      if (!it || !pl.alive || !PERSONALITIES[pl.ai]) continue;
+      const P = settings(s, pl.id), mine = Engine.owned(s, pl.id);
+      const ctx = { me: pl, mine, conn: Engine.connectedSet(s, pl.id), hqDist: Engine.distances(s, pl.hq), lead: -1 };
+      const cash = pl.cash + Engine.incomeOf(s, pl.id).net;
+      for (const t of mine) for (const X of Engine.neighbors(s, t.id)) {
+        const d = s.tiles[X];
+        if (d.owner === pl.id || !Engine.passable(s, d) || !onH(X)) continue;
+        const feas = bestOdds(s, pl.id, X, cash);
+        if (feas < (C.pickP || 0)) continue;
+        const open = d.owner < 0 ? 1 : 0;
+        const score = Math.max(1, tileValue(s, pl.id, X, P, ctx)) * (0.25 + feas);
+        if (!best || open > best.open || (open === best.open && (score > best.score || (score === best.score && X < best.tile))))
+          best = { pid: pl.id, tile: X, open, score };
+      }
+    }
+    if (!best) return;
+    const it = s.intents[best.pid], t = s.tiles[best.tile];
+    it.tile = t.id; it.owner = t.owner; it.kind = t.owner < 0 ? 'take' : Engine.isHQ(s, t) ? 'hitHQ' : 'hit';
+    it.reason = it.headline = t.owner < 0 ? 'grab' : 'hit'; it.firstGame = true;
+  }
+
   // Tonight's intent first: recruit at the best block next to it, then attack (see CONFIG.intents).
   function pursueIntent(s, pid, P, ctx) {
     const C = s.cfg.intents || {}, it = s.intents && s.intents[pid];
@@ -485,7 +521,7 @@
   }
 
   const AI = { planNext, apply, pickIntent, PERSONALITIES, DIFFICULTY };
-  if (Engine.setIntentPicker) Engine.setIntentPicker(pickIntent);
+  if (Engine.setIntentPicker) Engine.setIntentPicker(pickIntent, firstGameRace);
   if (typeof module !== 'undefined' && module.exports) module.exports = AI;
   else root.AI = AI;
 })(typeof window !== 'undefined' ? window : globalThis);

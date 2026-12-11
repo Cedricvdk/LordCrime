@@ -71,7 +71,8 @@
 
   // ---------- intents (see the header) ----------
   let INTENT_PICKER = null;           // (s, pid) -> {tile, reason} | null ; set by js/ai.js
-  function setIntentPicker(fn) { INTENT_PICKER = fn; }
+  let INTENT_POST = null;             // (s) -> void: may rewrite s.intents before they are announced (WO-20261211-1204-1)
+  function setIntentPicker(fn, post) { INTENT_PICKER = fn; INTENT_POST = post || null; }
   function pickIntents(s) {
     s.intents = {};
     const C = s.cfg.intents;
@@ -86,7 +87,11 @@
       const it = { pid: p.id, tile: t.id, kind, owner: t.owner, reason: pick.reason || kind, headline,
         night: s.night, status: 'open', attempts: 0 };
       s.intents[p.id] = it;
-      emit(s, 'intent', { pid: p.id, tile: t.id, kind, owner: t.owner, reason: it.reason, headline });
+    }
+    if (INTENT_POST) INTENT_POST(s);
+    for (const p of s.players) {
+      const it = s.intents[p.id];
+      if (it) emit(s, 'intent', { pid: p.id, tile: it.tile, kind: it.kind, owner: it.owner, reason: it.reason, headline: it.headline });
     }
   }
   function resolveIntent(s, pid, status) {

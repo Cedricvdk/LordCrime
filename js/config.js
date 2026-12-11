@@ -79,6 +79,7 @@
       tipCost: 6,                  // $ (two goons). The sim turns it off with --override=intents.tipCost=999
       // WO-20261211-1005-3: on nights 1..raceNights a rival prefers open blocks that border it AND the human (a race)
       raceNights: 3, raceBonus: 4, // score multiplier for such a block
+      firstGameRace: true,         // WO-20261211-1204-1: first Easy game (coach on), nights 2-3: one rival races or strikes you (AI.firstGameRace)
       // ...and each boss's targets give it away (score multipliers in AI.pickIntent; reasons in the sim's tells line):
       //  aggressive: rival block x rival, HQ x hq, the points leader's block x leader ('hq'/'leader')
       //  greedy: blocks paying $3+ or with a racket x income ('income')
