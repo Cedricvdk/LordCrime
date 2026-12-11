@@ -220,9 +220,21 @@ button { font-family: inherit; }
 #news .intent .chip { position: absolute; left: 3px; top: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--pc); }
 #news .who { color: color-mix(in srgb, var(--pc) 70%, #000); }
 #news .intent .own { color: #6d6450; font-size: 12px; }
-#news .intent .hl { display: block; font-style: italic; font-size: 11.5px; color: #5a5240; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#news .intent.you { background: rgba(170,30,30,.1); font-weight: 700; }
-#news .intent.you b { font-weight: 900; }
+/* WO-20261211-1005-2: one headline per row in the boss's colour, the block name underlined; tip-off button on yours */
+#news .intent { display: flex; align-items: center; gap: 6px; }
+#news .hl { flex: 1; min-width: 0; color: color-mix(in srgb, var(--pc) 62%, #000); font-weight: 700; }
+#news .hl u { text-decoration-thickness: 1.5px; text-underline-offset: 2px; }
+#news .intent.you { background: rgba(170,30,30,.1); }
+#news .intent.you .hl { font-weight: 900; }
+#news .intent.tipped .hl { font-style: italic; }
+#news .tipBtn { flex: none; font: 800 11px/1 var(--font); letter-spacing: .3px; color: #fff; background: #8a1d1d; border: 0; border-radius: 3px; padding: 5px 7px; cursor: pointer; white-space: nowrap; box-shadow: 0 1px 0 #4a0d0d; }
+#news .tipBtn:hover { background: #a82424; }
+#news .tipBtn:disabled { background: #cfc6aa; color: #6d6450; box-shadow: none; cursor: default; font-weight: 600; white-space: normal; max-width: 120px; text-align: center; }
+#news .else { margin-top: 3px; font-size: 11.5px; color: #6d6450; line-height: 1.3; }
+#news .else span { cursor: pointer; white-space: nowrap; }
+#news .else span:hover { color: color-mix(in srgb, var(--pc) 62%, #000); text-decoration: underline; }
+#news .ticker .cue { font: 800 10.5px/1 var(--font); color: #fff; background: #8a1d1d; border-radius: 3px; padding: 2px 5px; margin-right: 2px; vertical-align: 1px; }
+#news .ticker .cue.dim { background: none; color: #6d6450; font-weight: 600; padding: 0; }
 #news .lead ~ .item { font-size: 11px; opacity: .8; }
 #news .lead ~ .item b { font-size: 12px; }
 #news .lead ~ .item.next { opacity: .6; }
@@ -380,7 +392,8 @@ body.hide-build #bizRow { display: none; }
   #news:not(.open) .ticker { display: block; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #news .ticker .when { font-family: var(--font); font-weight: 800; font-size: 10px; letter-spacing: 1px; color: #8a1d1d; margin-right: 6px; }
   #news .ticker.you { font-weight: 700; }
-  #news .ticker b { text-transform: uppercase; }
+  #news .ticker > b { text-transform: uppercase; }
+  #news .tipBtn { padding: 8px 9px; font-size: 12px; } /* a finger-sized target */
   /* standings: a compact strip */
   #rivals { flex-direction: row; gap: 4px; }
   .boss { flex: 1 1 0; min-width: 0; grid-template-columns: 1fr auto; padding: 3px 5px; border-left-width: 3px; gap: 0 3px; }

@@ -78,7 +78,14 @@
   // ---------- helpers ----------
   const me = () => S.players[HUMAN];
   const myTurn = () => S && !S.over && !aiBusy && S.current === HUMAN && me().alive;
-  const tileName = t => S.cfg.tiles[t.type].label;
+  // Block names (WO-20261211-1005-3): tile.name carries its own article ("the Velvet Room", "Pier 9").
+  // tileName: as written, for mid-sentence. bare: without "the", after a possessive ("your Velvet Room").
+  // Name: capitalised, to open a sentence or a title. typeOf: the type label, for tooltips ("nightclub").
+  const tileName = t => t.name || 'the ' + S.cfg.tiles[t.type].label;
+  const bare = t => tileName(t).replace(/^the /i, '');
+  const Name = t => { const n = tileName(t); return n.charAt(0).toUpperCase() + n.slice(1); };
+  const typeOf = t => S.cfg.tiles[t.type].label.toLowerCase();
+  const short = p => p.name.replace(/^(the|mama|ma)\s+/i, '').split(' ')[0]; // "Mama Rosa" -> "Rosa", "The Deacon" -> "Deacon"
   const hireCost = t => Engine.recruitCostAt(S, t);
   const minHire = () => Math.min(...Engine.owned(S, HUMAN).map(hireCost), S.cfg.economy.recruitCost);
   const pct = p => Math.round(p * 100) + '%';
@@ -129,14 +136,32 @@
   function headlineFor(it) {
     const H = (S.cfg.intents && S.cfg.intents.headlines) || {}, t = S.tiles[it.tile];
     // Each boss speaks in its personality's voice (headlines[ai][slot]); the reason tables are the fallback.
-    const voice = H[S.players[it.pid].ai], slot = it.kind === 'hitHQ' ? 'hitHQ' : t.owner === HUMAN ? 'you' : it.kind;
-    let tpl = (voice && voice[slot]) || H[it.headline] || H[it.reason] || '{boss} is moving on the {block}';
+    const voice = H[S.players[it.pid].ai], slot = it.tipped ? 'tipped' : it.kind === 'hitHQ' ? 'hitHQ' : t.owner === HUMAN ? 'you' : it.kind;
+    let tpl = (voice && voice[slot]) || H[it.headline] || H[it.reason] || '{boss} is moving on {block}';
     // Pick a variant from night and block, not s.rand: same text for everyone on the Daily City, sims untouched.
     if (Array.isArray(tpl)) tpl = tpl[(it.night + it.tile) % tpl.length] || '';
     const owner = t.owner === HUMAN ? 'you' : t.owner >= 0 ? S.players[t.owner].name : 'nobody';
     const val = { boss: S.players[it.pid].name, block: tileName(t), owner };
-    return tpl.replace(/\{(boss|block|owner)\}/gi, (m, k) => { const v = val[k.toLowerCase()]; return m === m.toUpperCase() ? v.toUpperCase() : v; })
-      .replace(/\byou's\b/g, 'your').replace(/\bYOU'S\b/g, 'YOUR');
+    const out = tpl.replace(/\{(boss|block|owner)\}/gi, (m, k) => { const v = val[k.toLowerCase()]; return m === m.toUpperCase() ? v.toUpperCase() : v; })
+      .replace(/\byou's\b/g, 'your').replace(/\bYOU'S\b/g, 'YOUR')
+      .replace(/\b(the|your) the /gi, '$1 ').replace(/'s the /gi, "'s "); // old templates with "the {block}" / "{owner}'s {block}"
+    return out.charAt(0).toUpperCase() + out.slice(1);
+  }
+  const esc = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const bordersMe = id => Engine.neighbors(S, id).some(n => S.tiles[n].owner === HUMAN);
+  // A headline as HTML with the block's name underlined (it is the bit that points at the map).
+  function hlHTML(it) {
+    const h = headlineFor(it), t = S.tiles[it.tile], nm = bare(t), i = h.toLowerCase().indexOf(nm.toLowerCase());
+    if (i < 0) return esc(h) + ` · <u>${esc(Name(t))}</u>`;
+    return esc(h.slice(0, i)) + `<u>${esc(h.slice(i, i + nm.length))}</u>` + esc(h.slice(i + nm.length));
+  }
+  // The first strike ever aimed at you gets a one-line explanation of the tip-off (once per browser).
+  const TIP_KEY = 'turf.tiphint.v1';
+  function firstTipHint(it) {
+    if (reveal.tip) return;
+    try { if (localStorage.getItem(TIP_KEY)) { reveal.tip = true; return; } localStorage.setItem(TIP_KEY, '1'); } catch (e) { /* ignore */ }
+    const C = S.cfg.intents || {};
+    introduce('tip', `📞 Pay the paper $${C.tipCost == null ? 6 : C.tipCost} and ${short(S.players[it.pid])} hits someone else.`);
   }
   const ownerTag = t => t.owner === HUMAN ? 'yours' : t.owner >= 0 ? S.players[t.owner].name + "'s" : 'open';
   // Your blocks that one rival could probably take tonight by pooling its adjacent crews.
@@ -169,11 +194,11 @@
     }
     return out;
   }
-  function snapshot() { undoStack.push(JSON.stringify({ tiles: S.tiles, players: S.players, stats: S.stats })); }
+  function snapshot() { undoStack.push(JSON.stringify({ tiles: S.tiles, players: S.players, stats: S.stats, intents: S.intents })); } // intents: a tip-off rolls back too
   function undo() {
     if (!myTurn() || !undoStack.length) return;
     const snap = JSON.parse(undoStack.pop());
-    S.tiles = snap.tiles; S.players = snap.players; S.stats = snap.stats;
+    S.tiles = snap.tiles; S.players = snap.players; S.stats = snap.stats; if (snap.intents) S.intents = snap.intents;
     Engine.drainEvents(S);
     select(-1); addLog({ cls: 'minor', html: '↶ undone' }); render();
   }
@@ -573,9 +598,9 @@
       if (odds) q.oddsBg.setAttribute('width', 0.14 * odds.length + 0.06), q.oddsBg.setAttribute('x', -(0.14 * odds.length + 0.06) / 2);
       // native tooltip with the full story of the block
       const b = t.biz && S.cfg.business[t.biz], tt = S.cfg.tiles[t.type];
-      g.setAttribute('aria-label', tileName(t));
+      g.setAttribute('aria-label', `${Name(t)} (${typeOf(t)})`);
       let title = g.querySelector('title'); if (!title) title = mk('title', null, g);
-      setText(title, `${tileName(t)} · ${owner ? owner.name : 'neutral'} · ${t.goons} goon${t.goons === 1 ? '' : 's'}${t.tired ? ` (${t.tired} tired)` : ''}`
+      setText(title, `${Name(t)} · ${typeOf(t)} · ${owner ? owner.name : 'neutral'} · ${t.goons} goon${t.goons === 1 ? '' : 's'}${t.tired ? ` (${t.tired} tired)` : ''}`
         + (b ? `\n${b.label}: ${b.text}` : '')
         + (tt.incomeDice ? `\nPays ${diceText(tt).roll} a night (avg ${diceText(tt).avg})` : '')
         + (tt.recruitCost ? `\nHire here for $${tt.recruitCost}` : '')
@@ -613,21 +638,37 @@
     const a = Engine.curEvent(S), b = evById(S.nextEvent);
     const mark = (e, id) => e.contract && id >= 0 ? `<span class="mk">📜 marked: <b>${tileName(S.tiles[id])}</b>${S.tiles[id].owner >= 0 ? ` (${S.players[S.tiles[id].owner].id === HUMAN ? 'yours' : S.players[S.tiles[id].owner].name + "'s"})` : ' (neutral)'}</span>` : '';
     const n = Math.min(S.night, Engine.maxNights(S)), E = S.cfg.eras, left = E.nights - ((n - 1) % E.nights);
-    // Lead story: what each rival will do tonight, after you move (they move after you, so "tonight" is true).
-    const ins = openIntents(), mine = ins.find(it => S.tiles[it.tile].owner === HUMAN);
+    // Lead story (WO-20261211-1005-2): strikes on you first, each with a tip-off button; then the rest, one
+    // headline each in the boss's colour; open blocks that don't border you fold into one grey "Elsewhere" line.
+    const ins = openIntents(), onMe = ins.filter(it => S.tiles[it.tile].owner === HUMAN);
+    const far = ins.filter(it => S.tiles[it.tile].owner < 0 && !bordersMe(it.tile));
+    const rest = ins.filter(it => !onMe.includes(it) && !far.includes(it))
+      .sort((x, y) => !!y.tipped - !!x.tipped || (S.tiles[y.tile].owner < 0) - (S.tiles[x.tile].owner < 0)); // your tip-off, then races next to you
+    const tips = myTurn() && Engine.tipOffOptions ? Engine.tipOffOptions(S, HUMAN) : [];
+    if (onMe.length && myTurn()) firstTipHint(onMe[0]);
+    const tipBtn = it => {
+      const o = tips.find(o => o.rival === it.pid); if (!o) return '';
+      const to = o.ok && o.to != null ? S.tiles[o.to] : null;
+      const title = o.ok ? `Pay the paper $${o.cost}: ${short(S.players[it.pid])} goes for ${to ? (to.owner >= 0 ? S.players[to.owner].name + "'s " + bare(to) : tileName(to)) : 'someone else'} instead` : o.reason;
+      return `<button class="tipBtn" data-rival="${it.pid}"${o.ok ? '' : ' disabled'} title="${esc(title)}">Tip off · ${o.ok ? '$' + o.cost : esc(o.reason)}</button>`;
+    };
     const line = it => { const t = S.tiles[it.tile], p = S.players[it.pid], you = t.owner === HUMAN;
-      return `<div class="intent${you ? ' you' : ''}" data-tile="${t.id}" style="--pc:${p.color}" title="${headlineFor(it).replace(/"/g, '&quot;')}">`
-        + `<i class="chip"></i><b class="who">${p.name}</b> → <b>${you ? 'your' : 'the'} ${tileName(t)}</b>${you ? '' : ` <span class="own">(${ownerTag(t)})</span>`}`
-        + `<span class="hl">${headlineFor(it)}</span></div>`; };
-    const lead = ins.length ? `<div class="lead"><div class="kick" title="The rivals move after you: this is what they do next">TONIGHT ON THE STREET</div>${ins.map(line).join('')}</div>` : '';
-    const tick = mine ? `<span class="when">📰</span><b style="--pc:${S.players[mine.pid].color}" class="who">${S.players[mine.pid].name}</b> is coming for your <b>${tileName(S.tiles[mine.tile])}</b> tonight`
+      return `<div class="intent${you ? ' you' : ''}${it.tipped ? ' tipped' : ''}" data-tile="${t.id}" style="--pc:${p.color}" title="${esc(Name(t))} · ${typeOf(t)} · ${ownerTag(t)}">`
+        + `<i class="chip"></i><span class="hl">${hlHTML(it)}</span>${you ? tipBtn(it) : ''}</div>`; };
+    const elsewhere = far.length ? `<div class="else">Elsewhere: ${far.map(it => `<span data-tile="${it.tile}" style="--pc:${S.players[it.pid].color}">${esc(short(S.players[it.pid]))} → ${esc(bare(S.tiles[it.tile]))}</span>`).join(' · ')}</div>` : '';
+    const lead = ins.length ? `<div class="lead"><div class="kick" title="The rivals move after you: this is what they do next">TONIGHT ON THE STREET</div>${onMe.concat(rest).map(line).join('')}${elsewhere}</div>` : '';
+    // phone ticker: a strike on you, else a race for a block next to you, else the street event
+    const race = rest.find(it => S.tiles[it.tile].owner < 0), top = onMe[0] || race;
+    const tOk = onMe[0] && tips.find(o => o.rival === onMe[0].pid && o.ok);
+    const tick = top ? `<span class="when">📰</span>${tOk ? `<span class="cue">Tip off · $${tOk.cost}</span> ` : ''}<span style="--pc:${S.players[top.pid].color}" class="hl">${hlHTML(top)}</span>${onMe[0] ? '' : ' <span class="cue dim">· next to you</span>'}`
       : `<span class="when">TOMORROW</span><b>${b.label}</b> ${b.text}`;
     const html = `<div class="paper"><div class="mast">THE NIGHT EDITION <span>· ${left === 1 ? 'ERA ENDS AT DAWN' : `era ends in ${left} nights`}</span></div>
-      <div class="ticker${mine ? ' you' : ''}" data-tile="${mine ? mine.tile : ''}">${tick}</div>${lead}
+      <div class="ticker${onMe.length ? ' you' : ''}" data-tile="${top ? top.tile : ''}">${tick}</div>${lead}
       <div class="item ${a.id === 'quiet' ? 'quiet' : ''}"><span class="when">TONIGHT</span><b>${a.label || 'Quiet night'}</b><span>${a.text || ''} ${mark(a, S.contract)}</span></div>
       <div class="item next ${b.id === 'quiet' ? 'quiet' : ''}"><span class="when">TOMORROW</span><b>${b.label}</b><span>${b.text} ${mark(b, S.nextContract)}</span></div></div>`;
-    if ($('news').innerHTML !== html) $('news').innerHTML = html;
+    if (newsHTML !== html) { newsHTML = html; $('news').innerHTML = html; } // compare the source: innerHTML re-serialises
   }
+  let newsHTML = '';
 
   function renderTurf() {
     const walk = Engine.walkableCount(S);
@@ -686,7 +727,7 @@
     if (sel < 0 || !myTurn()) { panel.classList.add('hidden'); return; }
     const t = S.tiles[sel], f = Engine.fresh(t), c = hireCost(t), cash = me().cash;
     panel.classList.remove('hidden');
-    $('pTitle').innerHTML = `${Engine.isHQ(S, t) ? '🎩' : GLYPH[t.type] || ''} ${tileName(t)}${t.biz ? ` · ${BIZ_ICON[t.biz]} ${S.cfg.business[t.biz].label}` : ''}`;
+    $('pTitle').innerHTML = `${Engine.isHQ(S, t) ? '🎩' : GLYPH[t.type] || ''} ${Name(t)}${t.biz ? ` · ${BIZ_ICON[t.biz]} ${S.cfg.business[t.biz].label}` : ''}`;
     $('sendTxt').textContent = f ? `send ${sendCount(t)}/${f}` : (t.goons <= 1 && t.tired === 0 ? '1 holds the corner' : 'all tired');
     panel.querySelector('[data-a=less]').disabled = !f || sendCount(t) <= 1;
     panel.querySelector('[data-a=more]').disabled = !f || sendCount(t) >= f;
@@ -734,7 +775,7 @@
     if (pv.contract) { const ce = contractEv(); perks.push(`📜 hold at dawn: +$${ce ? ce.contract.cash : 0} +${ce ? ce.contract.points : 0}★`); }
     if (pv.kind === 'move') {
       col = '#9cc7ff';
-      html = `<div class="v">MOVE → ${n}</div><div class="d">${tileName(d)}: they arrive tired${perks.length ? ' · ' + perks.join(' · ') : ''}</div>`;
+      html = `<div class="v">MOVE → ${n}</div><div class="d">${Name(d)}: they arrive tired${perks.length ? ' · ' + perks.join(' · ') : ''}</div>`;
     } else {
       const b = band(pv.winP); col = BANDC[b];
       const bt = bonusText(d);
@@ -759,7 +800,7 @@
         ladder = `<div class="ladder"><span class="lbl">send</span>${ladder}<span class="lbl">wheel ±</span></div>`;
       }
       html = `<div class="v"><span class="pc">${pct(pv.winP)}</span> WIN <span class="verb">${verb}</span></div>
-        ${bits.length ? `<div class="m">${bits.join(' · ')}</div>` : ''}<div class="d">${tileName(d)}${d.biz ? ' ' + BIZ_ICON[d.biz] + ' ' + S.cfg.business[d.biz].label.toLowerCase() : ''} · ${(adv ? extra : extra.slice(0, 1)).join(' · ')}</div>`
+        ${bits.length ? `<div class="m">${bits.join(' · ')}</div>` : ''}<div class="d">${Name(d)}${d.biz ? ' ' + BIZ_ICON[d.biz] + ' ' + S.cfg.business[d.biz].label.toLowerCase() : ''} · ${(adv ? extra : extra.slice(0, 1)).join(' · ')}</div>`
         + (perks.length ? `<div class="d perk">${perks.join(' · ')}</div>` : '') + ladder;
     }
     tip.style.setProperty('--c', col);
@@ -784,14 +825,13 @@
       if (anyMove) return `③ Keep taking blocks while you have fresh goons.`;
       return `④ Out of fresh goons. Press <b>End Night</b> (${K('Space')}) to get paid.`;
     }
-    if (n === 2) { // teach the paper: a rival said where it strikes tonight
-      const it = myIntent() || openIntents()[0];
-      if (it) {
-        const t = S.tiles[it.tile], b = `<b class="ilink" data-tile="${t.id}">${t.owner === HUMAN ? 'your' : 'the'} ${tileName(t)}</b>`, boss = `<b>${S.players[it.pid].name}</b>`;
-        return t.owner === HUMAN ? `📰 ${boss} hits ${b} tonight. Stack goons there${touchUI ? '' : ` (${K('R')})`} or strike first.`
-          : `📰 ${boss} hits ${b} tonight. Take it first.`;
-      }
-      return !coach.hired ? `You have $${p.cash}. Select a block and press ${K('R')} to hire a goon: $${S.cfg.economy.recruitCost}.` : null;
+    if (n === 2) { // teach the paper (WO-20261211-1005-2): only ever name a block you own or border
+      const on = myIntent(), race = !on && openIntents().find(it => S.tiles[it.tile].owner < 0 && bordersMe(it.tile));
+      const it = on || race;
+      if (!it) return `📰 Nobody's coming for you yet. Rivals' plans are in the paper.`;
+      const t = S.tiles[it.tile], boss = `<b>${esc(short(S.players[it.pid]))}</b>`;
+      if (on) return `📰 ${boss} hits <b class="ilink" data-tile="${t.id}">your ${esc(bare(t))}</b> tonight. Stack goons there or tip off the paper.`;
+      return `📰 ${boss}'s after <b class="ilink" data-tile="${t.id}">${esc(tileName(t))}</b>, next to you. Take it first.`;
     }
     if (n === 3 && !coach.built) return `Select a block deep in your turf. Press ${K('K')} for a racket: ${S.cfg.business.racket.incomeMult}× income.`;
     return null;
@@ -835,18 +875,23 @@
       case 'nightStart': { const e = evById(ev.event); return { cls: 'night', html: `— Night ${ev.night} · Era ${ev.era + 1} · ${e.label} —` }; }
       case 'capture':
         if (ev.kind === 'hitHQ') return { cls: 'big', html: `${who(ev.pid)} stormed ${poss(ev.prevOwner)} HQ${tag}` };
-        if (ev.prevOwner >= 0) return { cls: upset ? 'big' : '', html: `${who(ev.pid)} hit ${poss(ev.prevOwner)} ${tileName(t)}${tag}` };
-        return { cls: upset || ev.momentum ? '' : 'minor', html: `${who(ev.pid)} took the ${tileName(t)}${tag}` };
-      case 'repelled': return { cls: upset ? 'big' : '', html: `${cap(who(ev.defender))} ${ev.defender < 0 ? 'ran off' : 'fought off'} ${whom(ev.pid)} at the ${tileName(t)} ${dieFace(ev.roll.a)}vs${dieFace(ev.roll.d)}${tag}` };
+        if (ev.prevOwner >= 0) return { cls: upset ? 'big' : '', html: `${who(ev.pid)} hit ${poss(ev.prevOwner)} ${bare(t)}${tag}` };
+        return { cls: upset || ev.momentum ? '' : 'minor', html: `${who(ev.pid)} took ${tileName(t)}${tag}` };
+      case 'repelled': return { cls: upset ? 'big' : '', html: `${cap(who(ev.defender))} ${ev.defender < 0 ? 'ran off' : 'fought off'} ${whom(ev.pid)} at ${tileName(t)} ${dieFace(ev.roll.a)}vs${dieFace(ev.roll.d)}${tag}` };
       case 'hqFall': {
         const nh = ev.newHq >= 0 ? S.tiles[ev.newHq] : null;
-        return { cls: 'big', html: `🏚 ${cap(poss(ev.pid))} HQ falls to ${whom(ev.by)}: +$${ev.cash}, +${ev.points}★${ev.flipped.length ? `, ${ev.flipped.length} block${ev.flipped.length === 1 ? "" : "s"} flip` : ""}.${nh ? ` ${ev.pid === HUMAN ? 'You flee' : who(ev.pid) + ' flees'} to the ${tileName(nh)}.` : ''}` };
+        return { cls: 'big', html: `🏚 ${cap(poss(ev.pid))} HQ falls to ${whom(ev.by)}: +$${ev.cash}, +${ev.points}★${ev.flipped.length ? `, ${ev.flipped.length} block${ev.flipped.length === 1 ? "" : "s"} flip` : ""}.${nh ? ` ${ev.pid === HUMAN ? 'You flee' : who(ev.pid) + ' flees'} to ${tileName(nh)}.` : ''}` };
+      }
+      case 'intent': {
+        if (!ev.tipped) return null;
+        const to = ev.owner >= 0 ? `${poss(ev.owner)} ${bare(t)}` : tileName(t);
+        return { cls: 'big', html: `📞 ${who(ev.by)} tipped off the paper: ${who(ev.pid)} goes for ${to} instead` };
       }
       case 'eliminated': return { cls: 'big', html: `☠ ${who(ev.pid)} ${ev.pid === HUMAN ? 'are' : 'is'} finished. No blocks left.` };
-      case 'build': { const b = S.cfg.business[ev.kind]; return { html: `${who(ev.pid)} opened a ${BIZ_ICON[ev.kind]} ${b.label.toLowerCase()} at the ${tileName(t)}` }; }
+      case 'build': { const b = S.cfg.business[ev.kind]; return { html: `${who(ev.pid)} opened a ${BIZ_ICON[ev.kind]} ${b.label.toLowerCase()} at ${tileName(t)}` }; }
       case 'contract':
-        return ev.pid >= 0 ? { cls: 'big', html: `📜 ${who(ev.pid)} ${ev.pid === HUMAN ? 'cash' : 'cashes'} the contract on the ${tileName(t)}: <span class="loot">+$${ev.cash} +${ev.points}★</span>` }
-                           : { cls: 'minor', html: `📜 Nobody held the ${tileName(t)}. The contract lapses.` };
+        return ev.pid >= 0 ? { cls: 'big', html: `📜 ${who(ev.pid)} ${ev.pid === HUMAN ? 'cash' : 'cashes'} the contract on ${tileName(t)}: <span class="loot">+$${ev.cash} +${ev.points}★</span>` }
+                           : { cls: 'minor', html: `📜 Nobody held ${tileName(t)}. The contract lapses.` };
       case 'era': {
         const st = ev.standings.filter(r => S.players[r.pid].alive || r.total).sort((a, b) => b.total - a.total);
         return { cls: 'era', html: `★ END OF ERA ${ev.era + 1}: ` + st.map(r => `${who(r.pid)} +${r.total}`).join(' · ') };
@@ -904,6 +949,12 @@
     if (!r.ok) { undoStack.pop(); flashHint(why(r.reason)); }
     flush();
     return r;
+  }
+  // Tip off the paper (WO-20261211-1005-1/2): the rival's strike on you swings onto another boss. Undoable.
+  function doTip(rival) {
+    const r = act(() => Engine.tipOff(S, HUMAN, rival)); if (!r || !r.ok) return;
+    if (notices.length && notices[0].startsWith('📞')) { notices.shift(); noticeAt = 0; renderHint(); } // the how-to is done
+    pulseTile(r.tile, 2500);
   }
   function doRecruit(n) { if (sel >= 0) act(() => Engine.recruit(S, HUMAN, sel, n)); }
   function doBuild(kind) {
@@ -1001,7 +1052,7 @@
       const hqT = S.tiles.find(t => t.owner === HUMAN && Engine.isHQ(S, t));
       const hqIt = hqT && openIntents().find(it => it.tile === hqT.id), onYou = myIntent();
       if (hqIt) flashHint(`⚠ The paper says ${S.players[hqIt.pid].name} is coming for your 🎩 HQ tonight. Hire there${touchUI ? '' : ` (${K('R')})`} or keep goons home.`);
-      else if (onYou) flashHint(`⚠ The paper says ${S.players[onYou.pid].name} is coming for your ${tileName(S.tiles[onYou.tile])} tonight. Stack goons there or hit first.`);
+      else if (onYou) flashHint(`⚠ The paper says ${S.players[onYou.pid].name} is coming for your ${bare(S.tiles[onYou.tile])} tonight. Stack goons there, hit first or tip off the paper.`);
       else if (hqT && threatened().has(hqT.id)) flashHint(`⚠ Your 🎩 HQ is under threat (${pct(threatened().get(hqT.id))}). Hire there (${K('R')}) or keep goons home.`);
       else if (th) flashHint(`⚠ ${th} of your blocks ${th > 1 ? 'are' : 'is'} under threat. Reinforce or strike first.`);
     }
@@ -1049,6 +1100,8 @@
   // phone layout hooks: the paper ticker opens on tap, the log hides behind a button
   const intentTile = e => { const l = e.target.closest && e.target.closest('[data-tile]'); return l && l.dataset.tile !== '' ? +l.dataset.tile : -1; };
   $('news').addEventListener('click', e => {
+    const tb = e.target.closest && e.target.closest('.tipBtn');
+    if (tb) { if (!tb.disabled) doTip(+tb.dataset.rival); return; }
     const id = intentTile(e), open = $('news').classList.contains('open');
     if (id >= 0 && (open || !matchMedia('(max-width: 700px)').matches)) { pulseTile(id, 2500); return; } // tap a line: pulse its block
     $('news').classList.toggle('open');
@@ -1130,7 +1183,7 @@
       <li><b>Score in eras.</b> ${E.count} eras of ${E.nights} nights. Each era ends with ★ for turf rank (${E.turf.join('/')}) and income rank (${E.income.join('/')}). A rival HQ is worth +${c.hqFall.points}★. Most ★ wins, or own ${Math.round(c.victory.dominance * 100)}% of the city to win on the spot.</li>
       <li><b>Spend.</b> <kbd>R</kbd> hires a goon ($${c.economy.recruitCost}). <kbd>K</kbd> builds a racket ($${B.racket.cost}): ${B.racket.incomeMult}× income, but whoever takes the block loots $${B.racket.loot}.</li>
       <li><b>Stay connected.</b> Only blocks linked to your HQ pay. Past ${c.economy.overheadFrom} blocks, each one costs $${c.economy.overhead} a night in payroll. 🌉 Bridges are the only way over the river.</li>
-      <li><b>Read the paper.</b> It names the block each rival goes for tonight, before you move. A 📜 contract pays $${ce.cash} and ${ce.points}★ to whoever holds the marked block at dawn.</li>
+      <li><b>Read the paper.</b> It names the block each rival goes for tonight, before you move. Once a night, <b>Tip off</b> ($${c.intents ? c.intents.tipCost : 6}) sends a rival who's after you onto another boss. A 📜 contract pays $${ce.cash} and ${ce.points}★ to whoever holds the marked block at dawn.</li>
     </ul>`;
     if (help && S && !S.over) {
       overlay(`<h2>How to play</h2>${howto}<div class="row"><button class="btn big" id="ovGo">Back to the streets</button><button class="btn ghost" id="tutBtn">📖 Picture guide</button></div>`, () => { markHowto(); hideOverlay(); });
