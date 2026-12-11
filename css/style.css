@@ -27,22 +27,13 @@ button { font-family: inherit; }
 .stat b { font-size: 22px; color: #fff; }
 .stat .sub { color: var(--win); font-size: 14px; }
 .stat .era { color: var(--amber); font-style: italic; }
-.stat .dim, #heatTxt .dim { color: var(--dim); font-size: 12px; }
-.stat.heat { display: flex; align-items: center; gap: 8px; }
-.stat.heat .lbl { color: var(--dim); text-transform: uppercase; font-size: 13px; letter-spacing: 1px; }
-.meter { display: flex; gap: 2px; }
-.meter i { width: 10px; height: 18px; background: #232a38; border-radius: 2px; display: block; }
-.meter i.on { background: linear-gradient(#ffb347, #e0552d); box-shadow: 0 0 6px rgba(255,110,50,.5); }
-.meter i.on.hot { background: linear-gradient(#ff6b6b, #c41d2b); box-shadow: 0 0 8px rgba(255,40,40,.8); }
-#heatTxt { color: var(--dim); font-size: 14px; }
-#heatTxt .raidhot { color: var(--fail); font-weight: 800; }
+.stat .dim { color: var(--dim); font-size: 12px; }
 .spacer { flex: 1; }
 .btn { background: var(--panel2); color: var(--ink); border: 1px solid #364057; border-radius: 6px; padding: 6px 12px; font-size: 15px; cursor: pointer; white-space: nowrap; }
 .btn:hover:not(:disabled) { border-color: var(--amber); color: #fff; }
 .btn:disabled { opacity: .4; cursor: default; }
 .btn.ghost { background: transparent; width: 34px; padding: 6px 0; }
 #undoBtn { width: auto; padding: 6px 10px; }
-#bribeBtn b { color: #fff; }
 .btn.big { background: var(--amber); color: #1a1205; font-weight: 800; font-size: 18px; padding: 8px 22px; border: none; letter-spacing: 1px; }
 .btn.big:hover:not(:disabled) { background: #ffd062; color: #000; }
 .btn.big.nudge { animation: nudge 1.4s ease-in-out infinite; }
@@ -77,7 +68,6 @@ button { font-family: inherit; }
 .tile.t-club .body { fill: #2b2638; }
 .tile.t-casino .body { fill: #45361a; }
 .tile.t-docks .body { fill: #1a3238; }
-.tile.t-precinct .body { fill: #1d2550; }
 .tile.t-bridge .body { fill: #3d362d; }
 .tile.t-park .body { fill: #12261a; }
 .tile.owned .body { fill: var(--pc); }
@@ -109,8 +99,6 @@ button { font-family: inherit; }
 .ol.target.hot { stroke-width: .17; animation: none; filter: url(#fGlow); }
 .ol.good { --glow: #3ee07a; } .ol.mid { --glow: #f0b83a; } .ol.bad { --glow: #ff4d5a; } .ol.friend { --glow: #9cc7ff; }
 @keyframes glow { 50% { stroke-opacity: .45; } }
-.ol.raidrisk { stroke: #ff4d5a; stroke-width: .12; stroke-dasharray: .18 .12; animation: raidPeek .8s ease-in-out infinite alternate, march 1s linear infinite; }
-@keyframes raidPeek { to { stroke: #5aa0ff; } }
 @keyframes neonBuzz { 0%, 46%, 50%, 100% { opacity: 1; } 47%, 49% { opacity: .35; } }
 
 /* labels (SVG text in map units: 1 = one cell) */
@@ -238,10 +226,13 @@ button { font-family: inherit; }
 .card ul li { margin-bottom: 3px; }
 .card ul b { color: var(--amber); }
 .card .row { display: flex; gap: 10px; align-items: center; margin-top: 10px; }
-.card input { background: #0b0e15; color: var(--ink); border: 1px solid #39435a; border-radius: 6px; padding: 8px 10px; font-family: inherit; font-size: 15px; width: 150px; }
 .card .stats { display: grid; grid-template-columns: 1fr auto; gap: 3px 20px; margin: 12px 0 14px; font-size: 15px; }
 .card .stats span:nth-child(even) { text-align: right; font-weight: 800; color: #fff; }
 .card .muted { color: var(--dim); font-size: 13px; }
+.card .row.start { flex-wrap: wrap; }
+.card .best { margin-top: 8px; } .card .best b { color: var(--amber); }
+.card .result { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 0 0 6px; padding: 8px 10px; background: #0b0e15; border: 1px solid #39435a; border-radius: 6px; font-weight: 700; color: #fff; }
+.card .result span { flex: 1; min-width: 200px; }
 .card .row.diff .btn.on { border-color: var(--amber); background: #3a2e12; color: #fff; font-weight: 800; }
 .card.era { border-top-color: var(--amber); background: linear-gradient(#1d1909, #0e121b 60%); }
 table.pts { width: 100%; border-collapse: collapse; margin: 10px 0 12px; font-size: 15px; }
@@ -259,9 +250,6 @@ table.pts tr.dead td { opacity: .5; }
   .brand { font-size: 20px; letter-spacing: 3px; }
   .stat { font-size: 14px; } .stat b { font-size: 18px; }
   .stat .sub { font-size: 12px; } .stat .dim { display: none; }
-  .stat.heat .lbl { display: none; }
-  .meter i { width: 7px; }
-  #heatTxt { font-size: 12px; } #heatTxt .dim { display: none; }
   #topbar .btn { font-size: 13px; padding: 5px 8px; }
   .btn.big { font-size: 15px !important; padding: 7px 12px !important; }
   #side { width: 250px; }
@@ -302,13 +290,7 @@ table.pts tr.dead td { opacity: .5; }
 @media (prefers-reduced-motion: reduce) { .tut-march, .tut-float { animation: none; } }
 
 /* ---------- round 2: onboarding and progressive disclosure ---------- */
-body.hide-heat #heat, body.hide-heat #bribeBtn { display: none; }
 body.hide-build #bizRow { display: none; }
-#heatTxt .raid { color: var(--ink); font-size: 15px; }
-#heatTxt .raid b { font-size: 18px; color: #fff; }
-#heatTxt .raid.raidhot, #heatTxt .raid.raidhot b { color: var(--fail); }
-.btn.big.risky { background: #c8323e; color: #fff; }
-.btn.big.risky:hover:not(:disabled) { background: #e04450; color: #fff; }
 #hint.coach { background: linear-gradient(#2a2108, #1a1406); border-top: 1px solid #5a4620; height: 38px; font-size: 16px; }
 #hint .coachTxt b, #hint .noticeTxt b { color: var(--amber); }
 #hint .noticeTxt { color: #ffe3a3; }
@@ -323,7 +305,6 @@ body.hide-build #bizRow { display: none; }
 @media (max-width: 1400px) {
   #night .era, #night .dim { display: none; }
   #topbar { gap: 10px; }
-  .stat.heat .meter { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .tile.coachme { animation: none; outline: 2px solid #fff; } }
 
@@ -337,9 +318,7 @@ body.hide-build #bizRow { display: none; }
 .stat .lost { color: var(--dim); font-size: 13px; }
 @media (max-width: 1400px) { .stat .lost { font-size: 11px; } }
 
-/* round 6: the Feds */
-.boss .fedtag { color: #9cc7ff; font-size: 12px; font-weight: 700; margin-left: 4px; }
-.ol.raidrisk.feds { stroke: #6ea8ff; stroke-width: .14; }
+/* round 6: odds label */
 .lbl.has-odds .odds { font-size: .24px; }
 
 /* ---------- phones: portrait layout and tap controls (WO-20261211-0809-3) ---------- */

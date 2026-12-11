@@ -397,9 +397,6 @@
     neighbors, owned, fresh, incomeOf, connectedSet, targetsFrom, distances,
     walkableCount, mostTurf, leader, eraStandings, eraOf, maxNights, passable, rng,
     drainEvents: s => s.events.splice(0, s.events.length),
-    // UI compat stubs: remove after WO-4 (ui.js / fx.js / tutorial.js still call these; the rules no longer have police)
-    fedsTarget: () => -1, raidStackTiles: () => [], raidRacketTiles: () => [], raidChance: () => 0, // UI compat stubs: remove after WO-4
-    bribe: () => ({ ok: false, reason: 'gone' }), bribeCost: () => 0, heatForecast: () => ({ decay: 0, delta: 0, raidChance: 0 }), // UI compat stubs: remove after WO-4
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Engine;
   else root.Engine = Engine;

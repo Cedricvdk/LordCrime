@@ -48,7 +48,7 @@
 
   // ---------------------------------------------------------------- the pages
   function pages(c) {
-    const T = c.tiles, B = c.business, H = c.heat, E = c.eras, K = c.combat;
+    const T = c.tiles, B = c.business, E = c.eras, K = c.combat;
     const ce = (c.events.find(e => e.contract) || {}).contract || { cash: 0, points: 0 };
     const pct = Math.round(c.victory.dominance * 100);
 
@@ -91,18 +91,6 @@
       + `<path d="M0,170 C140,150 200,190 300,172 S460,150 560,172 L560,200 L0,200 Z" fill="#163049" opacity=".9"/>`
       + txt(280, 192, '~ the river: cross at a bridge ~', { fill: '#9cc7ef', size: 13 });
 
-    // 7. the Feds: they raid the boss with the most blocks, announced a night ahead
-    const feds = `<rect x="20" y="14" width="200" height="74" rx="3" fill="#e9e1c9" transform="rotate(-2 120 50)"/>`
-      + txt(120, 38, 'TOMORROW', { fill: '#8a1d1d', size: 11, weight: 900 }) + txt(120, 60, 'THE FEDS', { fill: '#1b1810', size: 20, weight: 900 })
-      + txt(120, 78, 'raid the boss with the most blocks', { fill: '#3a3426', size: 11 })
-      + arrow(232, 52, 282, 52)
-      + block({ x: 292, y: 10, w: 80, h: 70, fill: RED, icon: '🏪', goons: 8, glow: '#9cc7ff' }) + txt(332, 98, '8 → 4', { fill: '#9cc7ff', size: 15, weight: 900 })
-      + block({ x: 376, y: 10, w: 80, h: 70, fill: RED, icon: '🎷', goons: 6, glow: '#9cc7ff' }) + txt(416, 98, '6 → 3', { fill: '#9cc7ff', size: 15, weight: 900 })
-      + block({ x: 460, y: 10, w: 80, h: 70, fill: RED, icon: '$', glow: '#9cc7ff' }) + txt(500, 98, 'SHUT', { fill: '#ff9d9d', size: 15, weight: 900 })
-      + txt(280, 140, `🕴 marks the targets on the map the night they come: the ${H.raidStacks} biggest crews (halved)`, { size: 14 })
-      + txt(280, 162, `and the ${H.raidRackets} richest rackets (shut).`, { size: 14 })
-      + txt(280, 192, 'Leading on blocks? Spread your crews or the Feds will cut them down.', { fill: '#3ee07a', size: 14 });
-
     // 8. eras and points
     let eras = '';
     for (let i = 0; i < E.count; i++) {
@@ -127,17 +115,15 @@
       { t: 'Take a block', pic: svg(fight, 200),
         p: `<b>Left-click your block, then right-click a glowing neighbour.</b> You roll goons sent + 🎲, they roll defenders + 🎲. The popup shows your <b style="color:#3ee07a">WIN %</b> before you commit. Scroll to send more. Win by ${K.momentumMargin}+ and your crew is <b>🔥 on a roll</b>: it can attack again.` },
       { t: 'Make money', pic: svg(money, 175),
-        p: `Each night, every block <b>connected to your HQ</b> pays you. A block a rival cuts off (striped) pays nothing, so <b>cut your rivals off</b> too. Spend cash on goons and businesses.` },
+        p: `Each night, every block <b>connected to your HQ</b> pays you. A block a rival cuts off (striped) pays nothing, so <b>cut your rivals off</b> too. Big turf costs payroll: past ${c.economy.overheadFrom} blocks, each one costs $${c.economy.overhead} a night. Spend cash on goons and businesses.` },
       { t: 'Rackets',
         pic: `<div class="tut-biz">
           <div><i class="neonmark">$</i><b>Racket</b><span>$${B.racket.cost}</span><em>${B.racket.incomeMult}× income. Whoever takes the block loots $${B.racket.loot}.</em><kbd>${B.racket.key}</kbd></div>
           ${B.safehouse ? `<div><i>🛡</i><b>Safehouse</b><span>$${B.safehouse.cost}</span><em>+${B.safehouse.defense} defence.</em><kbd>${B.safehouse.key}</kbd></div>` : ''}
-          ${B.front ? `<div><i>🏛</i><b>Front</b><span>$${B.front.cost}</span><em>+$${B.front.income} a night and −${B.front.heatDecay} heat.</em><kbd>${B.front.key}</kbd></div>` : ''}</div>`,
+          ${B.front ? `<div><i>🏛</i><b>Front</b><span>$${B.front.cost}</span><em>+$${B.front.income} a night.</em><kbd>${B.front.key}</kbd></div>` : ''}</div>`,
         p: `Select a block deep in your turf and press <kbd>${B.racket.key}</kbd>. A racket doubles the block's income, but whoever takes the block loots $${B.racket.loot}.` },
       { t: 'Special blocks', pic: svg(specials, 200),
         p: `Casinos pay the most. Bridges are <b>chokepoints</b> over the river: hold one and you hold the crossing.` },
-      { t: 'The Feds', pic: svg(feds, 205),
-        p: `The street news announces the Feds a night ahead. At dawn they raid the boss with the <b>most blocks</b>. Being biggest has a price.` },
       { t: 'Score points', pic: svg(score, 205),
         p: `${E.count} eras of ${E.nights} nights. At each era's end you score for <b>turf</b> and for <b>income</b>, so a rich boss can beat a big one. Extra ★: 📜 contracts (+${ce.points}★ and $${ce.cash}) and taking a rival 🎩 HQ (+${c.hqFall.points}★). <b>Or own ${pct}% of the city and win on the spot.</b>` },
       { t: 'Cheat sheet',

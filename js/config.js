@@ -24,7 +24,6 @@
       club:     { label: 'Nightclub', income: 3, locals: 3, passable: true },
       casino:   { label: 'Casino',    income: 5, locals: 4, passable: true, incomeDice: [2, 6, -2] }, // pays 2d6-2
       docks:    { label: 'Docks',     income: 2, locals: 2, passable: true },                        // round 6: the $2-hire rule made no difference
-      precinct: { label: 'Precinct',  income: 0, locals: 0, passable: true }, // UI compat stubs: remove after WO-4 (ui.js tooltip reads it; never generated)
       bridge:   { label: 'Bridge',    income: 0, locals: 0, passable: true },
       hq:       { label: 'HQ',        income: 3, locals: 0, passable: true },
       park:     { label: 'Park',      income: 0, locals: 0, passable: false },
@@ -54,9 +53,6 @@
     business: {
       racket:    { label: 'Racket',    key: 'K', cost: 10, incomeMult: 2, loot: 8, text: '2× income. Whoever takes the block loots $8.' },
     },
-
-    // UI compat stubs: remove after WO-4 (ui.js reads this flag; the police rules are gone)
-    heat: { enabled: false },
 
     // Street news: one event per night, announced a night ahead. weight = [era1, era2, era3]
     // WO-20261211-0809-1: 4-night eras draw only 3 headlines in era 1, so quiet nights are rare and

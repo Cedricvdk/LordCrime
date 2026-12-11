@@ -35,7 +35,7 @@ const PROFILES = {
   builder: { minWin: 0.65, bribeAt: 4, hireBig: 30, hireMin: 14, build: ['k'] },
 };
 const PROF_NAME = arg('profile', 'grabber'), PROF = PROFILES[PROF_NAME] || PROFILES.grabber;
-const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html');
+const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html') + '?seed=' + SEED; // the start card's main button plays ?seed=
 
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
@@ -78,7 +78,6 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html');
 
   // difficulty + seed, then start
   if (DIFF) { const diffBtn = await page.$(`[data-diff="${DIFF}"]`); if (diffBtn) await diffBtn.click(); }
-  await page.fill('#seedIn', String(SEED));
   await press('#ovGo');
   await page.waitForTimeout(600);
   await shot('night1', 'first look at the board, nothing selected');
