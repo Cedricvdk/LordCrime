@@ -136,7 +136,7 @@
   function headlineFor(it) {
     const H = (S.cfg.intents && S.cfg.intents.headlines) || {}, t = S.tiles[it.tile];
     // Each boss speaks in its personality's voice (headlines[ai][slot]); the reason tables are the fallback.
-    const voice = H[S.players[it.pid].ai], slot = it.tipped ? 'tipped' : it.kind === 'hitHQ' ? 'hitHQ' : t.owner === HUMAN ? 'you' : it.kind;
+    const voice = H[S.players[it.pid].ai], slot = it.tipped ? (it.mode === 'rumour' ? 'rumour' : 'tipped') : it.kind === 'hitHQ' ? 'hitHQ' : t.owner === HUMAN ? 'you' : it.kind;
     let tpl = (voice && voice[slot]) || H[it.headline] || H[it.reason] || '{boss} is moving on {block}';
     // Pick a variant from night and block, not s.rand: same text for everyone on the Daily City, sims untouched.
     if (Array.isArray(tpl)) tpl = tpl[(it.night + it.tile) % tpl.length] || '';
@@ -155,13 +155,31 @@
     if (i < 0) return esc(h) + ` · <u>${esc(Name(t))}</u>`;
     return esc(h.slice(0, i)) + `<u>${esc(h.slice(i, i + nm.length))}</u>` + esc(h.slice(i + nm.length));
   }
-  // The first strike ever aimed at you gets a one-line explanation of the tip-off (once per browser).
+  // First legal tip-off (WO-20261211-1101-2): the first night the paper offers a tip you can pay for, the coach
+  // line names it (intents.tipCopy coachStrike / coachRace) and that Tip off button pulses twice. Once per browser.
   const TIP_KEY = 'turf.tiphint.v1';
-  function firstTipHint(it) {
-    if (reveal.tip) return;
-    try { if (localStorage.getItem(TIP_KEY)) { reveal.tip = true; return; } localStorage.setItem(TIP_KEY, '1'); } catch (e) { /* ignore */ }
-    const C = S.cfg.intents || {};
-    introduce('tip', `📞 Pay the paper $${C.tipCost == null ? 6 : C.tipCost} and ${short(S.players[it.pid])} hits someone else.`);
+  let tipCoach = null; // { night, rival } while tonight's tip lesson runs
+  const tipFill = (tpl, o) => tpl.replace(/\{(boss|block|cost)\}/g, (m, k) => k === 'cost' ? o.cost
+    : k === 'boss' ? `<b>${esc(short(S.players[o.rival]))}</b>` : `<b class="ilink" data-tile="${o.tile}">${esc(o.race ? tileName(S.tiles[o.tile]) : 'your ' + bare(S.tiles[o.tile]))}</b>`);
+  const tipCopy = () => (S.cfg.intents && S.cfg.intents.tipCopy) || {};
+  function tipLesson() { // -> the offer to teach tonight, or null
+    if (!S || !myTurn() || !Engine.tipOffOptions) return null;
+    if (tipCoach && tipCoach.night !== S.night) return null; // one night only
+    if (!tipCoach) {
+      if (reveal.tip) return null;
+      try { if (localStorage.getItem(TIP_KEY)) { reveal.tip = true; return null; } } catch (e) { /* ignore */ }
+    }
+    const ok = Engine.tipOffOptions(S, HUMAN).filter(o => o.ok).sort((a, b) => a.race - b.race); // a strike on you first
+    const o = (tipCoach && ok.find(o => o.rival === tipCoach.rival)) || ok[0];
+    if (!o) return null;
+    if (!tipCoach) { tipCoach = { night: S.night, rival: o.rival }; reveal.tip = true; try { localStorage.setItem(TIP_KEY, '1'); } catch (e) { /* ignore */ } }
+    tipCoach.rival = o.rival;
+    return o;
+  }
+  function tipCoachLine() {
+    const o = tipLesson(); if (!o) return null;
+    const T = tipCopy(), tpl = o.race ? T.coachRace : T.coachStrike;
+    return tpl ? '📞 ' + tipFill(tpl, o) : null;
   }
   const ownerTag = t => t.owner === HUMAN ? 'yours' : t.owner >= 0 ? S.players[t.owner].name + "'s" : 'open';
   // Your blocks that one rival could probably take tonight by pooling its adjacent crews.
@@ -716,25 +734,29 @@
     const rest = ins.filter(it => !onMe.includes(it) && !far.includes(it))
       .sort((x, y) => !!y.tipped - !!x.tipped || (S.tiles[y.tile].owner < 0) - (S.tiles[x.tile].owner < 0)); // your tip-off, then races next to you
     const tips = myTurn() && Engine.tipOffOptions ? Engine.tipOffOptions(S, HUMAN) : [];
-    if (onMe.length && myTurn()) firstTipHint(onMe[0]);
+    const lesson = tipLesson(), T = tipCopy(); // the first legal tip-off: its button pulses twice
     const tipBtn = it => {
       const o = tips.find(o => o.rival === it.pid); if (!o) return '';
       const to = o.ok && o.to != null ? S.tiles[o.to] : null;
       const title = o.ok ? `Pay the paper $${o.cost}: ${short(S.players[it.pid])} goes for ${to ? (to.owner >= 0 ? S.players[to.owner].name + "'s " + bare(to) : tileName(to)) : 'someone else'} instead` : o.reason;
-      return `<button class="tipBtn" data-rival="${it.pid}"${o.ok ? '' : ' disabled'} title="${esc(title)}">Tip off · ${o.ok ? '$' + o.cost : esc(o.reason)}</button>`;
+      const label = o.ok ? (T.button || 'Tip off · ${cost}').replace('{cost}', o.cost) : 'Tip off · ' + esc(o.reason);
+      return `<button class="tipBtn${o.ok && lesson && lesson.rival === it.pid ? ' pulse' : ''}" data-rival="${it.pid}"${o.ok ? '' : ' disabled'} title="${esc(title)}">${label}</button>`;
     };
     const line = it => { const t = S.tiles[it.tile], p = S.players[it.pid], you = t.owner === HUMAN;
       return `<div class="intent${you ? ' you' : ''}${it.tipped ? ' tipped' : ''}" data-tile="${t.id}" style="--pc:${p.color}" title="${esc(Name(t))} · ${typeOf(t)} · ${ownerTag(t)}">`
-        + `<i class="chip"></i><span class="hl">${hlHTML(it)}</span>${you ? tipBtn(it) : ''}</div>`; };
+        + `<i class="chip"></i><span class="hl">${hlHTML(it)}</span>${tipBtn(it)}</div>`; }; // tipBtn: '' unless a strike or race on you
     const elsewhere = far.length ? `<div class="else">Elsewhere: ${far.map(it => `<span data-tile="${it.tile}" style="--pc:${S.players[it.pid].color}">${esc(short(S.players[it.pid]))} → ${esc(bare(S.tiles[it.tile]))}</span>`).join(' · ')}</div>` : '';
     const lead = ins.length ? `<div class="lead"><div class="kick" title="The rivals move after you: this is what they do next">TONIGHT ON THE STREET</div>${onMe.concat(rest).map(line).join('')}${elsewhere}</div>` : '';
     // phone ticker: a strike on you, else a race for a block next to you, else the street event
     const race = rest.find(it => S.tiles[it.tile].owner < 0), top = onMe[0] || race;
-    const tOk = onMe[0] && tips.find(o => o.rival === onMe[0].pid && o.ok);
-    const tick = top ? `<span class="when">📰</span>${tOk ? `<span class="cue">Tip off · $${tOk.cost}</span> ` : ''}<span style="--pc:${S.players[top.pid].color}" class="hl">${hlHTML(top)}</span>${onMe[0] ? '' : ' <span class="cue dim">· next to you</span>'}`
+    // WO-20261211-1101-2: a strike or race you can tip carries its own Tip off button, tappable without opening the paper
+    const tOk = top && tips.find(o => o.rival === top.pid && o.ok);
+    const tLine = tOk && (tOk.race ? T.tickerRace : T.tickerStrike);
+    const tTxt = tLine ? esc(tLine).replace(/\{(boss|block)\}/g, (m, k) => k === 'boss' ? esc(short(S.players[top.pid])) : `<u>${esc(tOk.race ? tileName(S.tiles[top.tile]) : 'your ' + bare(S.tiles[top.tile]))}</u>`) : top ? hlHTML(top) : '';
+    const tick = top ? `<span class="when">📰</span><span style="--pc:${S.players[top.pid].color}" class="hl">${tTxt}</span>${onMe[0] || tOk ? '' : ' <span class="cue dim">· next to you</span>'}${tOk ? ' ' + tipBtn(top) : ''}`
       : `<span class="when">TOMORROW</span><b>${b.label}</b> ${b.text}`;
     const html = `<div class="paper"><div class="mast">THE NIGHT EDITION <span>· ${left === 1 ? 'ERA ENDS AT DAWN' : `era ends in ${left} nights`}</span></div>
-      <div class="ticker${onMe.length ? ' you' : ''}" data-tile="${top ? top.tile : ''}">${tick}</div>${lead}
+      <div class="ticker${onMe.length ? ' you' : ''}${top && tOk ? ' hasTip' : ''}" data-tile="${top ? top.tile : ''}">${tick}</div>${lead}
       <div class="item ${a.id === 'quiet' ? 'quiet' : ''}"><span class="when">TONIGHT</span><b>${a.label || 'Quiet night'}</b><span>${a.text || ''} ${mark(a, S.contract)}</span></div>
       <div class="item next ${b.id === 'quiet' ? 'quiet' : ''}"><span class="when">TOMORROW</span><b>${b.label}</b><span>${b.text} ${mark(b, S.nextContract)}</span></div></div>`;
     if (newsHTML !== html) { newsHTML = html; $('news').innerHTML = html; } // compare the source: innerHTML re-serialises
@@ -761,7 +783,7 @@
       const n = Engine.owned(S, p.id).length, inc = Engine.incomeOf(S, p.id).net, r = st[p.id];
       const acting = aiBusy && S.current === p.id && !S.over;
       return `<div class="boss${p.alive ? '' : ' dead'}${acting ? ' acting' : ''}" style="--pc:${p.color}">
-        <span class="chip"></span><span class="name">${p.id === HUMAN ? 'You' : p.name} <span class="blk" title="Blocks owned">▦ ${n}</span></span><span class="pts" title="Points so far">★ ${p.points}</span>
+        <span class="chip"></span><span class="name">${p.id === HUMAN ? 'You' : `<span class="full">${esc(p.name)}</span><span class="sn">${esc(short(p))}</span>`} <span class="blk" title="Blocks owned">▦ ${n}</span></span><span class="pts" title="Points so far">★ ${p.points}</span>
         <span class="nums"><span>$<b>${p.cash}</b> · +$${inc}/night</span></span>
         ${p.alive ? `<span class="eranow" title="Points this boss would score if the era ended right now">era now: <b>+${r.turfPts}</b> turf <b>+${r.incomePts}</b> income</span>` : `<span class="eranow">out since night ${p.eliminatedNight}</span>`}</div>`;
     }).join('');
@@ -899,7 +921,7 @@
     if (n === 2) { // teach the paper (WO-20261211-1005-2): only ever name a block you own or border
       const on = myIntent(), race = !on && openIntents().find(it => S.tiles[it.tile].owner < 0 && bordersMe(it.tile));
       const it = on || race;
-      if (!it) return `📰 Nobody's coming for you yet. Rivals' plans are in the paper.`;
+      if (!it) { const T = tipCopy(); return '📰 ' + esc(T.none || "Nobody is coming for you tonight. Rivals' plans are in the paper."); }
       const t = S.tiles[it.tile], boss = `<b>${esc(short(S.players[it.pid]))}</b>`;
       if (on) return `📰 ${boss} hits <b class="ilink" data-tile="${t.id}">your ${esc(bare(t))}</b> tonight. Stack goons there or tip off the paper.`;
       return `📰 ${boss}'s after <b class="ilink" data-tile="${t.id}">${esc(tileName(t))}</b>, next to you. Take it first.`;
@@ -922,11 +944,12 @@
       h = f ? (touchUI ? `Tap a glowing block twice to send ${sendCount(t)}. − + change how many.` : `Right-click a glowing block to send ${sendCount(t)}. Scroll to change how many. ${K('R')} hires.`)
             : `No fresh goons here. ${K('R')} hires one for $${hireCost(t)}.`;
     }
-    let c = coachLine();
+    const tc = tipCoachLine();
+    let c = tc || coachLine();
     const cp = c && /data-tile="(\d+)"/.exec(c), cpId = cp ? +cp[1] : -1;
     if (cpId !== coachPulse) { coachPulse = cpId; if (S && tileEls.length) renderBoard(); }
     const firstSteps = coach && S.night === 1 && !coach.took;
-    if (notices.length && S && myTurn() && !firstSteps) {
+    if (notices.length && S && myTurn() && !firstSteps && !tc) {
       if (!noticeAt) noticeAt = Date.now();
       c = null; h = `<span class="noticeTxt">${notices[0]}</span>`;
     }
@@ -1197,7 +1220,7 @@
   $('endBtn').addEventListener('click', endNight);
   $('skipBtn').addEventListener('click', () => { fast = true; $('banner').classList.add('hidden'); render(); });
   $('helpBtn').addEventListener('click', () => showStart(true));
-  $('hint').addEventListener('click', e => { if (e.target.id === 'skipTips') { retireCoach(); render(); } });
+  $('hint').addEventListener('click', e => { if (e.target.id === 'skipTips') { retireCoach(); if (tipCoach) tipCoach.night = -1; render(); } });
 
   document.addEventListener('keydown', e => {
     if (e.target.tagName === 'INPUT') { if (e.key === 'Enter') $('ovGo') && $('ovGo').click(); return; }
@@ -1349,7 +1372,7 @@
     gameToken++; aiBusy = false; fast = false; goShown = false; aiBroken = false;
     S = Engine.newGame(CONFIG, seed == null ? undefined : seed, { difficulty }); // difficulty before night 1's intents (read by js/ai.js)
     sel = -1; sendN = null; hover = -1; undoStack = []; nightRecap = null; onRoll.clear();
-    S.novice = !coachDone(); coach = S.novice ? { took: 0, hired: false, built: false } : null; notices = []; noticeAt = 0; reveal = {};
+    S.novice = !coachDone(); coach = S.novice ? { took: 0, hired: false, built: false } : null; notices = []; noticeAt = 0; reveal = {}; tipCoach = null;
     $('log').innerHTML = ''; $('banner').classList.add('hidden');
     hideOverlay();
     buildBoard(); renderLegend();
