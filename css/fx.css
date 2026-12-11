@@ -124,3 +124,5 @@
 /* tip paid off: the block the rival just took flashes in your colour for a beat */
 .tile.fx-tipflash .body { animation: fxTipFlash 1s ease-out; }
 @keyframes fxTipFlash { 0%, 18%, 42% { fill: var(--tc); filter: brightness(1.35); } 30% { filter: brightness(.9); } }
+/* one newsprint overlay at a time (WO-20261211-1101-3): the "<boss>'s night…" strip steps aside while one plays */
+body.fx-ov-on #banner { visibility: hidden; }

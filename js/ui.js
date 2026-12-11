@@ -351,6 +351,7 @@
     const gO = mk('g', { class: 'outlines' }, mapG);
     intG = mk('g', { class: 'intents' }, mapG); intEls = {}; pinEls = {}; // rival intent arrows: under the labels
     const gL = mk('g', { class: 'labels' }, mapG);
+    intTopG = null; // the tipped (swung) arrow draws over the labels: created after them (WO-20261211-1101-3)
     S.tiles.forEach(t => {
       const own = new Set(t.cells), e = edgesOf(t.cells, i => own.has(i));
       ol2Els[t.id] = mk('path', { d: e, class: 'ol2' }, gO);
@@ -386,6 +387,7 @@
       };
       lblEls[t.id] = L;
     });
+    intTopG = mk('g', { class: 'intents' }, mapG); // the swung arrow of your tip-off: over the labels
     pinG = mk('g', { class: 'ipins' }, mapG); // newspaper pins on intent targets: over the labels
     // anchor in screen space for FX floaters
     S.tiles.forEach(t => { tileEls[t.id]._anchor = () => screenPoint(t.id); });
@@ -394,7 +396,9 @@
   // ---- rival intents on the map (WO-20261211-0907-3): a curved arrow in the rival's colour from its
   // nearest block to the target, and a newspaper pin on the target. Elements are made once per rival /
   // target and only updated; arrows aimed at you are thicker and pulse slowly (css/style.css .iarrow).
-  let intG = null, pinG = null, intEls = {}, pinEls = {};
+  let intG = null, intTopG = null, pinG = null, intEls = {}, pinEls = {};
+  const TIP_MIN_PX = 44; // the swung arrow is never shorter than this on screen (WO-20261211-1101-3)
+  const mapPx = () => { const p = mapToScreen(0, 0); return p && p.w > 0 ? p.w : 0; }; // screen px per map unit
   function intentSource(it) {
     const nb = Engine.neighbors(S, it.tile).map(n => S.tiles[n]).filter(t => t.owner === it.pid);
     if (nb.length) return nb.reduce((a, t) => t.goons > a.goons ? t : a).id; // the block next door it will strike from
@@ -402,9 +406,14 @@
     S.tiles.forEach(t => { if (t.owner !== it.pid) return; const a = anchors[t.id], d = (a.x - b.x) ** 2 + (a.y - b.y) ** 2; if (d < bd) { bd = d; best = t.id; } });
     return best;
   }
-  function arrowPath(a, b, you, bend) {
+  // minL (map units, optional): trim less, or start behind the source, so the drawn arrow is at least this long
+  function arrowPath(a, b, you, bend, minL) {
     const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L;
-    const s0 = Math.min(0.4, L * 0.25), e0 = Math.min(0.42, L * 0.3);
+    let s0 = Math.min(0.4, L * 0.25), e0 = Math.min(0.42, L * 0.3);
+    if (minL && L - s0 - e0 < minL) {
+      if (L - minL >= 0.24) { const k = (L - minL) / (s0 + e0); s0 *= k; e0 *= k; } // shorter trims are enough
+      else { e0 = Math.min(e0, 0.12); s0 = L - minL - e0; } // a neighbour too close: the tail starts behind the source
+    }
     const sx = a.x + ux * s0, sy = a.y + uy * s0, ex = b.x - ux * e0, ey = b.y - uy * e0;
     const cx = (sx + ex) / 2 - uy * L * 0.24 * bend, cy = (sy + ey) / 2 + ux * L * 0.24 * bend;
     let tx = ex - cx, ty = ey - cy; const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
@@ -418,6 +427,7 @@
   function renderIntents() {
     if (!intG) return;
     const live = {}, pins = {};
+    const ppu = mapPx();
     openIntents().forEach(it => {
       const src = intentSource(it); if (src < 0 || !anchors[it.tile]) return;
       const you = S.tiles[it.tile].owner === HUMAN, p = S.players[it.pid];
@@ -427,10 +437,12 @@
         const g = mk('g', { class: 'iarrow' }, intG);
         e = intEls[it.pid] = { g, sig: '', case: mk('path', { class: 'case' }, g), line: mk('path', { class: 'line' }, g), head: mk('path', { class: 'head' }, g) };
       }
-      const sig = `${src}>${it.tile}${you ? '!' : ''}`;
+      const host = it.tipped && intTopG ? intTopG : intG; if (e.g.parentNode !== host) host.appendChild(e.g);
+      const minL = it.tipped && ppu ? TIP_MIN_PX / ppu : 0;
+      const sig = `${src}>${it.tile}${you ? '!' : ''}${minL ? '~' + minL.toFixed(2) : ''}`;
       if (e.sig !== sig) {
         e.sig = sig;
-        const d = arrowPath(anchors[src], anchors[it.tile], you, it.pid % 2 ? 1 : -1);
+        const d = arrowPath(anchors[src], anchors[it.tile], you, it.pid % 2 ? 1 : -1, minL);
         e.case.setAttribute('d', d.line); e.line.setAttribute('d', d.line); e.head.setAttribute('d', d.head);
         e.g.style.setProperty('--pc', p.color);
       }
@@ -464,6 +476,7 @@
     });
     Object.keys(pinEls).forEach(id => { if (!pins[id]) setCls(pinEls[id].g, 'ipin off'); });
     setCls(intG, 'intents' + (sel >= 0 && myTurn() ? ' quiet' : ''));
+    if (intTopG) setCls(intTopG, 'intents top' + (sel >= 0 && myTurn() ? ' quiet' : ''));
   }
   // Tip-off (WO-20261211-1005-4): swing rival pid's arrow from its old target `from` to its current one in ~ms.
   // render() has already drawn the new arrow; this replays the move, then leaves exactly what render() drew.
@@ -473,7 +486,7 @@
     if (!e || !it || it.status !== 'open' || !anchors[from] || !anchors[it.tile]) return false;
     const s1 = intentSource(it), s0 = intentSource({ pid, tile: from }); if (s1 < 0) return false;
     const A0 = anchors[s0 >= 0 ? s0 : s1], A1 = anchors[s1], B0 = anchors[from], B1 = anchors[it.tile];
-    const you = S.tiles[it.tile].owner === HUMAN, bend = pid % 2 ? 1 : -1, sig = e.sig;
+    const you = S.tiles[it.tile].owner === HUMAN, bend = pid % 2 ? 1 : -1, sig = e.sig, ppu = mapPx(), minL = it.tipped && ppu ? TIP_MIN_PX / ppu : 0;
     // the ghost of the old arrow stays (dashed, with a cross where it used to land) until this strike resolves
     if (e.ghost) e.ghost.remove();
     const ghost = e.ghost = mk('g', { class: 'ghost' }, intG), g0 = arrowPath(A0, B0, true, bend), m = g0.head.match(/^M([-\d.]+) ([-\d.]+)/);
@@ -481,7 +494,7 @@
     if (m) { const x = +m[1], y = +m[2], r = 0.1, d = `M${x - r} ${y - r}L${x + r} ${y + r}M${x - r} ${y + r}L${x + r} ${y - r}`; mk('path', { class: 'gc x', d }, ghost); mk('path', { class: 'x', d }, ghost); }
     intG.insertBefore(ghost, intG.firstChild); e.ghostSig = sig;
     ghost.style.setProperty('--pc', S.players[pid].color);
-    const end = () => { const d = arrowPath(A1, B1, you, bend); e.case.setAttribute('d', d.line); e.line.setAttribute('d', d.line); e.head.setAttribute('d', d.head); };
+    const end = () => { const d = arrowPath(A1, B1, you, bend, minL); e.case.setAttribute('d', d.line); e.line.setAttribute('d', d.line); e.head.setAttribute('d', d.head); };
     if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) { end(); return true; }
     const t0 = performance.now(), L = (a, b, k) => a + (b - a) * k;
     const back = k => { const c = 1.9; return 1 + (c + 1) * Math.pow(k - 1, 3) + c * Math.pow(k - 1, 2); }; // overshoot, then settle: a swing
@@ -490,12 +503,27 @@
       const k = Math.min(1, (now - t0) / ms), q = back(k);
       if (k >= 1) { end(); return; }
       const a = { x: L(A0.x, A1.x, q), y: L(A0.y, A1.y, q) }, b = { x: L(B0.x, B1.x, q), y: L(B0.y, B1.y, q) };
-      const d = arrowPath(a, b, you, bend);
+      const d = arrowPath(a, b, you, bend, minL);
       e.case.setAttribute('d', d.line); e.line.setAttribute('d', d.line); e.head.setAttribute('d', d.head);
       requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
     return true;
+  }
+  // screen points along rival pid's drawn arrow (its final shape), for FX to keep stamps off it (WO-20261211-1101-3)
+  function intentLine(pid) {
+    const e = intEls[pid], it = S.intents && S.intents[pid];
+    if (!e || !it || it.status !== 'open') return null;
+    const src = intentSource(it); if (src < 0 || !anchors[it.tile]) return null;
+    const ppu = mapPx(), d = arrowPath(anchors[src], anchors[it.tile], S.tiles[it.tile].owner === HUMAN, pid % 2 ? 1 : -1, it.tipped && ppu ? TIP_MIN_PX / ppu : 0);
+    const n = d.line.match(/-?[\d.]+/g).map(Number), head = d.head.match(/-?[\d.]+/g).map(Number), pts = [];
+    for (let i = 0; i <= 12; i++) { // the quadratic M sx sy Q cx cy ex ey
+      const k = i / 12, j = 1 - k;
+      pts.push(mapToScreen(j * j * n[0] + 2 * j * k * n[2] + k * k * n[4], j * j * n[1] + 2 * j * k * n[3] + k * k * n[5]));
+    }
+    for (let i = 0; i < head.length; i += 2) pts.push(mapToScreen(head[i], head[i + 1]));
+    const pin = mapToScreen(anchors[it.tile].x, anchors[it.tile].y);
+    return { pts: pts.filter(Boolean), from: pts[0], to: mapToScreen(head[0], head[1]), target: pin, map: mapG.getBoundingClientRect() };
   }
   // map coordinates (x, y) -> page pixels; follows the portrait rotation because it reads mapG's own CTM
   function mapToScreen(x, y) {
@@ -955,7 +983,7 @@
     while (log.children.length > UI_CFG.logLines) log.removeChild(log.firstChild);
   }
   const fxApi = {
-    tileEl: id => tileEls[id], labelEl: id => lblEls[id], point: id => screenPoint(id), mapToScreen, board, swingIntent,
+    tileEl: id => tileEls[id], labelEl: id => lblEls[id], point: id => screenPoint(id), mapToScreen, board, swingIntent, intentLine,
     get state() { return S; }, get fast() { return fast || spaceHeld || rush; }, evById: id => evById(id),
   };
 
@@ -1293,7 +1321,9 @@
     const whyTxt = ({ points: `Most ★ after ${S.cfg.eras.count} eras.`, 'owns the city': `Owned ${Math.round(S.cfg.victory.dominance * 100)}% of the city: instant win.`, 'last boss standing': 'Last boss standing.' }[S.winReason] || S.winReason || '');
     const reason = !p.alive ? `You lost your last block on night ${p.eliminatedNight}.` : whyTxt;
     const place = 1 + S.players.filter(q => q.id !== HUMAN && q.points > p.points).length;
-    const result = `TURF · city ${S.seed} · ${p.alive ? ordinal(place) : `out on night ${p.eliminatedNight}`} · ${p.points}★ · called ${st.calledIt || 0} · tipped ${st.tipOffs || 0}`;
+    const result = `TURF · city ${S.seed} · ${p.alive ? ordinal(place) : `out on night ${p.eliminatedNight}`} · ${p.points}★`
+      + (st.calledIt ? ` · beat ${st.calledIt} strike${st.calledIt === 1 ? '' : 's'}` : '')
+      + (st.tipOffs ? ` · ${st.tipOffs} tip-off${st.tipOffs === 1 ? '' : 's'}` : '');
     if (S.seed === todaySeed() && p.alive) saveBest(place, p.points);
     lastResult = result + '\n' + cityLink(S.seed);
     const extra = { head: '<th>Blocks</th><th>HQs taken</th><th>📜</th>', row: q => `<td>${Engine.owned(S, q.id).length}</td><td>${S.stats[q.id].hqTaken || 0}</td><td>${S.stats[q.id].contracts || 0}</td>` };

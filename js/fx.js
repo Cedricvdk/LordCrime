@@ -150,6 +150,51 @@
     el['_fx_' + cls] = setTimeout(() => el.classList.remove(cls), ms || 600);
   }
 
+  // ---- one newsprint overlay at a time (WO-20261211-1101-3): the night paper, banners (HQ falls, finished)
+  // and stamps (CALLED IT, SCARED OFF, TIPPED) wait their turn, ~900 ms each. A tap or click skips to the next.
+  // An item is { ms, at (earliest start, performance.now()), show(ms) -> { rect, stop } | null }.
+  const OV = { list: [], cur: null, timer: 0, MS: 900, GAP: 90 };
+  function overlay(item) { item.at = item.at || 0; OV.list.push(item); pumpOv(); }
+  function pumpOv() {
+    if (OV.cur) return;
+    clearTimeout(OV.timer);
+    const next = OV.list[0];
+    if (!next) { document.body.classList.remove('fx-ov-on'); return; }
+    const now = performance.now();
+    if (next.at > now) { OV.timer = setTimeout(pumpOv, next.at - now); return; }
+    OV.list.shift();
+    const ms = OV.list.length >= 2 ? Math.round(next.ms * 0.7) : next.ms; // a backlog plays a little faster
+    let h = null;
+    try { h = next.show(ms); } catch (e) { console.error('FX overlay', e); }
+    if (!h) { pumpOv(); return; }
+    OV.cur = { h, t0: now };
+    document.body.classList.add('fx-ov-on');
+    document.querySelectorAll('.fx-float').forEach(dodge);
+    OV.timer = setTimeout(() => endOv(false), ms + OV.GAP);
+  }
+  function endOv(skip) {
+    const c = OV.cur; if (!c) return;
+    clearTimeout(OV.timer); OV.cur = null;
+    if (skip) try { c.h.stop(); } catch (e) { /* already gone */ }
+    pumpOv();
+  }
+  // skip: any tap or click once the overlay has been readable for a moment (not in its first 400 ms: the stamp has to land first)
+  document.addEventListener('pointerdown', () => { if (OV.cur && performance.now() - OV.cur.t0 > 400) endOv(true); }, true);
+  // screen rect of the active overlay (layout box, so the stamp's slam-in scale doesn't inflate it)
+  const ovRect = () => { const c = OV.cur; return c && c.h.rect ? c.h.rect() : null; };
+  const boxRect = (x, y, w, h, m) => ({ left: x - w / 2 - m, right: x + w / 2 + m, top: y - h / 2 - m, bottom: y + h / 2 + m });
+  const hits = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  // a float text keeps clear of the active overlay: it moves above or below it, whichever is nearer
+  function dodge(f) {
+    const r = ovRect(); if (!r || !f.isConnected || f._dodged) return;
+    const x = parseFloat(f.style.left), y = parseFloat(f.style.top), w = f.offsetWidth, h = f.offsetHeight, rise = f._rise || 0;
+    const span = { left: x - w / 2, right: x + w / 2, top: y - h / 2 + Math.min(0, rise), bottom: y + h / 2 + Math.max(0, rise) };
+    if (!hits(span, r)) return;
+    const up = r.top - 6 - h / 2 - Math.max(0, rise), down = r.bottom + 6 + h / 2 - Math.min(0, rise);
+    const ny = up > h && (y - up <= down - y || down > innerHeight - h) ? up : down;
+    f.style.top = ny + 'px'; f._dodged = true;
+  }
+
   // floating text above an element ("+$3/night", "-2")
   function floater(el, text, color, opt) {
     if (!el) return;
@@ -157,6 +202,7 @@
     const c = center(el), f = layer('fx-float' + (opt.big ? ' big' : ''), { left: c.x + 'px', top: (c.y + (opt.dy || 0)) + 'px', color: color || '#fff' });
     f.textContent = text; inView(f);
     const rise = reduced() ? 0 : -(opt.rise || 38);
+    f._rise = rise; dodge(f);
     kill(f, anim(f, [
       { opacity: 0, transform: 'translate(-50%,-50%) scale(.6)' },
       { opacity: 1, transform: 'translate(-50%,-60%) scale(1.1)', offset: 0.18 },
@@ -216,15 +262,18 @@
   function shake(big) { if (!reduced()) pulse($('boardWrap'), big ? 'fx-shake-big' : 'fx-shake', big ? 520 : 320); }
 
   let bannerEl = null;
-  function banner(text, color, big, ms) {
-    const wrap = $('boardWrap'); if (!wrap) return;
-    if (!bannerEl) { bannerEl = document.createElement('div'); bannerEl.className = 'fx-banner'; }
-    wrap.appendChild(bannerEl);
-    bannerEl.textContent = text;
-    bannerEl.style.setProperty('--pc', color);
-    bannerEl.classList.toggle('big', !!big);
-    pulse(bannerEl, 'go', ms || 1800);
-    bannerEl.style.animationDuration = (ms || 1800) + 'ms';
+  function banner(text, color, big, ms, delay) {
+    overlay({ ms: ms || OV.MS, at: performance.now() + (delay || 0), show(ms) {
+      const wrap = $('boardWrap'); if (!wrap) return null;
+      if (!bannerEl) { bannerEl = document.createElement('div'); bannerEl.className = 'fx-banner'; }
+      wrap.appendChild(bannerEl);
+      bannerEl.textContent = text;
+      bannerEl.style.setProperty('--pc', color);
+      bannerEl.classList.toggle('big', !!big);
+      bannerEl.style.animationDuration = ms + 'ms';
+      pulse(bannerEl, 'go', ms);
+      return { rect: () => bannerEl.getBoundingClientRect(), stop: () => { clearTimeout(bannerEl._fx_go); bannerEl.classList.remove('go'); } };
+    } });
   }
 
   function confetti(color) {
@@ -278,7 +327,11 @@
   // ---- newspaper headline for the night's street event
   let paperEl = null;
   function paper(ui, ev) {
-    const wrap = $('boardWrap'); if (!wrap) return;
+    const e0 = ui.evById ? ui.evById(ev.event) : { id: ev.event }, plain = e0 && e0.id === 'quiet' && ev.contract < 0;
+    overlay({ ms: ui.fast ? 700 : plain ? OV.MS : 1100, show: ms => showPaper(ui, ev, ms) });
+  }
+  function showPaper(ui, ev, ms) {
+    const wrap = $('boardWrap'); if (!wrap) return null;
     const e = ui.evById ? ui.evById(ev.event) : { id: ev.event, label: ev.event, text: '' };
     const n = ui.evById ? ui.evById(ev.nextEvent) : { label: ev.nextEvent };
     if (!paperEl) { paperEl = document.createElement('div'); paperEl.className = 'fx-paper'; }
@@ -289,7 +342,6 @@
     const eraLine = firstOfEra ? `<div class="era">A NEW ERA: ${String(en.names[ev.era] || '').toUpperCase()}</div>` : '';
     const ct = ev.contract >= 0 ? `<div class="next">📜 Contract on the marked block. Hold it at dawn.</div>` : '';
     paperEl.innerHTML = eraLine + `<div class="mast">THE NIGHT EDITION · NIGHT ${ev.night}</div><div class="head">${quiet ? e.label : e.label.toUpperCase()}</div><div class="sub">${e.text}</div>${ct}<div class="next">Tomorrow: ${n.label}</div>`;
-    const ms = ui.fast ? 900 : quiet && !eraLine && !ct ? 1500 : 2600;
     if (paperEl._a) paperEl._a.cancel();
     paperEl._a = anim(paperEl, reduced() ? [{ opacity: 0 }, { opacity: 1, offset: 0.1 }, { opacity: 1, offset: 0.85 }, { opacity: 0 }] : [
       { opacity: 0, transform: 'translateX(-50%) rotate(-400deg) scale(.15)' },
@@ -299,20 +351,31 @@
       { opacity: 0, transform: 'translateX(-50%) translateY(-30px) rotate(-2deg) scale(.95)' },
     ], { duration: ms, easing: 'ease-out' });
     if (!quiet && !ui.fast) sfx('stinger', 0.35);
+    const el = paperEl;
+    return {
+      rect: () => { const w = wrap.getBoundingClientRect(); return boxRect(w.left + el.offsetLeft, w.top + el.offsetTop + el.offsetHeight / 2, el.offsetWidth, el.offsetHeight, 4); },
+      stop: () => el._a && el._a.finish(), // finish, not cancel: it ends hidden and centred
+    };
   }
 
   // ---- newsprint stamps over a block: CALLED IT (WO-20261211-0907-3), SCARED OFF and TIPPED (WO-20261211-1005-4)
   const blockName = (s, t) => t && (t.name || (s.cfg.tiles[t.type] && 'the ' + s.cfg.tiles[t.type].label)) || 'the block';
+  // o.place(box) may move the stamp after it is built (TIPPED keeps clear of the arrow); o.delay = earliest start
   function newsStamp(ui, tile, color, title, by, o) {
     o = o || {};
-    const el = ui.tileEl(tile); if (!el) return;
+    const delay = o.delay != null ? o.delay : ui.fast ? 100 : 520;
+    overlay({ ms: o.ms || (ui.fast ? 700 : OV.MS), at: performance.now() + delay, show: ms => showStamp(ui, tile, color, title, by, o, ms) });
+  }
+  function showStamp(ui, tile, color, title, by, o, ms) {
+    const el = ui.tileEl(tile); if (!el) return null;
     const c = ui.point ? ui.point(tile) : center(el);
     const x = Math.max(110, Math.min(innerWidth - 110, c.x)), y = Math.max(60, Math.min(innerHeight - 60, c.y + c.w * (o.small ? 0.55 : -0.3)));
     const box = layer('fx-stamp' + (o.cls ? ' ' + o.cls : ''), { left: x + 'px', top: y + 'px' });
     box.style.setProperty('--pc', color);
     box.innerHTML = (o.small ? '' : '<div class="kick">THE NIGHT EDITION</div>') + `<b>${title}</b>` + (by ? `<div class="by"><i></i>${by}</div>` : '');
     inView(box);
-    const delay = o.delay != null ? o.delay : ui.fast ? 100 : 520, ms = o.ms || (ui.fast ? 1700 : 2600), rot = o.rot || -7, R = `translate(-50%,-50%) rotate(${rot}deg)`;
+    if (o.place) o.place(box);
+    const delay = 0, rot = o.rot || -7, R = `translate(-50%,-50%) rotate(${rot}deg)`;
     kill(box, anim(box, reduced() ? [{ opacity: 0, transform: R }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.85 }, { opacity: 0, transform: R }] : [
       { opacity: 0, transform: `translate(-50%,-50%) rotate(${rot - 9}deg) scale(2.6)` },
       { opacity: 1, transform: `translate(-50%,-50%) rotate(${rot + 1}deg) scale(.94)`, offset: 0.09 },
@@ -322,6 +385,27 @@
       { opacity: 0, transform: `translate(-50%,-62%) rotate(${rot}deg) scale(.96)` },
     ], { duration: ms, delay, easing: 'ease-out' }));
     setTimeout(() => { sfx('stamp', o.small ? 0.6 : 1); if (o.sting) setTimeout(() => sfx(o.sting), 160); if (!reduced()) pulse(el, 'fx-pop', 400); }, delay + ms * 0.08);
+    return { rect: () => boxRect(parseFloat(box.style.left), parseFloat(box.style.top), box.offsetWidth, box.offsetHeight, 6), stop: () => box.remove() };
+  }
+  // TIPPED goes beside the new target, on the side away from the arrow, inside the map, off the arrow (WO-20261211-1101-3)
+  function placeOffArrow(ui, pid, box) {
+    const ln = ui.intentLine && ui.intentLine(pid); if (!ln || !ln.to || !ln.from) return;
+    const w = box.offsetWidth, h = box.offsetHeight, T = ln.to;
+    const br = ln.map || (ui.board && ui.board.getBoundingClientRect ? ui.board.getBoundingClientRect() : { left: 0, top: 0, right: innerWidth, bottom: innerHeight });
+    const L = Math.max(0, br.left) + 4, R = Math.min(innerWidth, br.right) - 4, Tp = Math.max(0, br.top) + 4, B = Math.min(innerHeight, br.bottom) - 4;
+    let ux = T.x - ln.from.x, uy = T.y - ln.from.y; const n = Math.hypot(ux, uy) || 1; ux /= n; uy /= n;
+    const pin = ln.target, pad = Math.max(10, (T.w || 40) * 0.12);
+    const dirs = [[ux, uy], [(ux - uy) * 0.71, (uy + ux) * 0.71], [(ux + uy) * 0.71, (uy - ux) * 0.71], [-uy, ux], [uy, -ux], [-ux, -uy]];
+    let best = null;
+    dirs.forEach(([dx, dy], i) => {
+      const reach = Math.abs(dx) * w / 2 + Math.abs(dy) * h / 2 + pad;
+      const x = Math.max(L + w / 2, Math.min(R - w / 2, T.x + dx * reach)), y = Math.max(Tp + h / 2, Math.min(B - h / 2, T.y + dy * reach));
+      const r = boxRect(x, y, w * 1.06, h * 1.1, 3); // the stamp is turned a little
+      const onArrow = ln.pts.filter(p => p.x > r.left && p.x < r.right && p.y > r.top && p.y < r.bottom).length;
+      const score = onArrow * 100 + (pin && pin.x > r.left && pin.x < r.right && pin.y > r.top && pin.y < r.bottom ? 5 : 0) + i;
+      if (!best || score < best.score) best = { x, y, score };
+    });
+    if (best) { box.style.left = best.x + 'px'; box.style.top = best.y + 'px'; }
   }
   // a rival's announced strike on you failed
   function calledIt(ui, ev) {
@@ -339,7 +423,7 @@
     turnStart(ev, ui) {
       if (ev.pid !== HUMAN) return;
       const s = ui.state;
-      if (s.night <= 1) banner('YOUR NIGHT', s.players[HUMAN].color, false, 1300); // only the first time: after that it just covers the board
+      if (s.night <= 1) banner('YOUR NIGHT', s.players[HUMAN].color, false, OV.MS); // only the first time: after that it just covers the board
       if (ev.income > 0) { floater($('cash'), `+$${ev.income}`, 'var(--win)', { delay: 250, dy: 30, rise: 14 }); sfx('clink', 0.8); }
       if (ev.bonus > 0) { floater($('cash'), `📦 +$${ev.bonus}`, '#ffe9a6', { delay: 700, dy: 30, rise: 14 }); sfx('coin'); }
     },
@@ -424,7 +508,7 @@
       const ms = ui.fast ? 250 : 520;
       if (ui.swingIntent) ui.swingIntent(ev.pid, ev.from, ms);
       sfx('typewriter');
-      newsStamp(ui, ev.tile, ui.state.players[HUMAN].color, 'TIPPED', '', { cls: 'small', small: true, delay: ms, ms: 2200, rot: -12 });
+      newsStamp(ui, ev.tile, ui.state.players[HUMAN].color, 'TIPPED', '', { cls: 'small', small: true, delay: ms + 80, rot: -12, place: box => placeOffArrow(ui, ev.pid, box) });
     },
     intentResult(ev, ui) {
       if (ev.pid === HUMAN) return;
@@ -461,7 +545,7 @@
       }
       const pron = /^Mama|^Ma |Rosa|Lady|Madam/i.test(victim.name) ? 'SHE' : 'HE';
       const flee = ev.newHq >= 0 ? (me ? ' — YOU FLEE' : ` — ${pron} FLEES`) : '';
-      banner(me ? 'YOUR HQ FALLS' + flee : `${victim.name.toUpperCase()}'S HQ FALLS${flee}`, killerC, big, big ? 2600 : 1800);
+      banner(me ? 'YOUR HQ FALLS' + flee : `${victim.name.toUpperCase()}'S HQ FALLS${flee}`, killerC, big, ui.fast ? 700 : big ? 1100 : OV.MS);
       if (ev.newHq >= 0 && !ui.fast) setTimeout(() => { const n = ui.tileEl(ev.newHq); pulse(n, 'fx-pop', 600); floater(n, '🎩 flees here', victim.color, { rise: 30, ms: 1400 }); }, 900);
       shake(big);
       sfx('stinger', big ? 1 : 0.5);
@@ -470,7 +554,7 @@
     eliminated(ev, ui) {
       const s = ui.state, victim = s.players[ev.pid], killerC = colorOf(s, ev.by) || '#f0b83a';
       const big = ev.by === HUMAN || ev.pid === HUMAN;
-      setTimeout(() => banner(ev.pid === HUMAN ? 'YOU ARE FINISHED' : `${victim.name.toUpperCase()} IS FINISHED`, killerC, big, big ? 2600 : 1800), ui.fast ? 0 : 1400);
+      banner(ev.pid === HUMAN ? 'YOU ARE FINISHED' : `${victim.name.toUpperCase()} IS FINISHED`, killerC, big, ui.fast ? 700 : big ? 1100 : OV.MS, ui.fast ? 0 : 1400);
       if (!ui.fast) sfx('lose', big ? 0.8 : 0.3);
     },
     gameOver(ev, ui) {

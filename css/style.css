@@ -464,7 +464,7 @@ body.hide-build #bizRow { display: none; }
 .ipin .pt { fill: none; stroke: #5a5240; stroke-width: .025; }
 .ipin .pm { fill: none; stroke: #17140d; stroke-width: .05; }
 .ipin .pk { fill: var(--pc); stroke: #05070b; stroke-width: .025; }
-.intents.quiet + .labels + .ipins .ipin { opacity: .5; }
+.intents.quiet ~ .ipins .ipin { opacity: .5; }
 /* tip-off (WO-20261211-1005-4): the old arrow's ghost while it swings away, and a red TIPPED stamp across the pin */
 .intents .ghost { fill: none; stroke-linecap: round; opacity: .85; animation: ghostIn .6s ease-out both; }
 .intents .ghost .gc { stroke: rgba(5,7,11,.7); stroke-width: .13; stroke-dasharray: .07 .09; }
