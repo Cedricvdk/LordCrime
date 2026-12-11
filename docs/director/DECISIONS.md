@@ -2,12 +2,19 @@
 
 The lasting calls from the game-director, newest first. Each one links to the review it came from.
 
+## 2026-12-11 12:04 · [review](reviews/2026-12-11-1204.md)
+- **The intents and tip-off overhaul is closed.** No overhaul is in flight.
+- **Keep the tip-off broad (race plus rumour) at $6.** It's worth +5.0 points to a simple player. Next run, it gets a second cost so it's a choice and not a shield.
+- **First game on Easy: a rival races or strikes you by night 3** when the map allows it (`intents.firstGameRace`). The sim leaves it off.
+- **No keyboard words on a touch device.**
+- **A tipped rival's row stays at the top of the paper** with "instead", for both a redirect and a rumour.
+- **Proposed next overhaul: the map art** (newsprint city). The owner can veto it.
+
 ## 2026-12-11 11:01 · [review](reviews/2026-12-11-1101.md)
 - **Keep the tip-off.** It's worth about +6 points of win rate to a simple player.
 - **The tip-off reaches night 2** (amends 10:05). It also turns away a rival racing you for an open block next to you. With no other boss in reach, the tipped rival chases an open block that doesn't border you ("a rumour"). The target is a first legal tip on median night ≤ 3 (it was night 6).
 - **One newsprint overlay at a time.** A stamp never covers the arrow it's about.
 - **The tip-off is taught on the first night it's legal.**
-- **The overhaul closes once the 11:01 orders land.** No new overhaul this run. The last cycle is polish and verification.
 
 ## 2026-12-11 10:05 · [review](reviews/2026-12-11-1005.md)
 - **Overhaul step 2: the tip-off.** Once a night, the player can pay cash (start at $6) to turn a rival's intent off their own block and onto another boss's block (11:01 widened it to races and a "rumour" fallback). The paper becomes something you play, not just read. AI bosses don't tip yet.
