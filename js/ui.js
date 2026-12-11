@@ -181,6 +181,14 @@
     const T = tipCopy(), tpl = o.race ? T.coachRace : T.coachStrike;
     return tpl ? '📞 ' + tipFill(tpl, o) : null;
   }
+  // WO-20261211-1204-2: after your tip-off lands, tonight's coach line is the result ("<Boss> took the bait: off to <block>.")
+  function baitLine() {
+    if (!S || !myTurn() || me().tipNight !== S.night) return null;
+    const it = openIntents().find(it => it.tipped && it.tippedBy === HUMAN); if (!it) return null;
+    const t = S.tiles[it.tile], tpl = tipCopy().coachBait || '{boss} took the bait: off to {block}.';
+    const blk = t.owner >= 0 ? `${S.players[t.owner].name}'s ${bare(t)}` : tileName(t);
+    return '📞 ' + esc(tpl).replace(/\{(boss|block)\}/g, (m, k) => k === 'boss' ? `<b>${esc(short(S.players[it.pid]))}</b>` : `<b class="ilink" data-tile="${t.id}">${esc(blk)}</b>`);
+  }
   const ownerTag = t => t.owner === HUMAN ? 'yours' : t.owner >= 0 ? S.players[t.owner].name + "'s" : 'open';
   // Your blocks that one rival could probably take tonight by pooling its adjacent crews.
   function threatened() {
@@ -207,7 +215,7 @@
       Object.keys(by).forEach(pid => { const p = Engine.fightOdds(S, Math.round(by[pid]), hq.goons, Engine.defBonus(S, hq), atk).winP; if (p > worst) { worst = p; who = +pid; } });
       if (worst >= UI_CFG.threatP) {
         out.set(hq.id, Math.max(worst, out.get(hq.id) || 0));
-        introduce('hq', `⚠ ${S.players[who].name} has a ${pct(worst)} shot at your 🎩 HQ. Lose it and you lose half your cash. Keep goons home or hire there (${K('R')}).`);
+        introduce('hq', `⚠ ${S.players[who].name} has a ${pct(worst)} shot at your 🎩 HQ. Lose it and you lose half your cash. Keep goons home or hire there${touchUI ? '' : ` (${K('R')})`}.`);
       }
     }
     return out;
@@ -730,7 +738,7 @@
     // Lead story (WO-20261211-1005-2): strikes on you first, each with a tip-off button; then the rest, one
     // headline each in the boss's colour; open blocks that don't border you fold into one grey "Elsewhere" line.
     const ins = openIntents(), onMe = ins.filter(it => S.tiles[it.tile].owner === HUMAN);
-    const far = ins.filter(it => S.tiles[it.tile].owner < 0 && !bordersMe(it.tile));
+    const far = ins.filter(it => !it.tipped && S.tiles[it.tile].owner < 0 && !bordersMe(it.tile)); // your tip-off stays on top (WO-20261211-1204-2)
     const rest = ins.filter(it => !onMe.includes(it) && !far.includes(it))
       .sort((x, y) => !!y.tipped - !!x.tipped || (S.tiles[y.tile].owner < 0) - (S.tiles[x.tile].owner < 0)); // your tip-off, then races next to you
     const tips = myTurn() && Engine.tipOffOptions ? Engine.tipOffOptions(S, HUMAN) : [];
@@ -916,7 +924,7 @@
       if (!coach.took && sel < 0) return touchUI ? `① <b>Tap</b> your 🎩 HQ to select it.` : `① <b>Select</b> your 🎩 HQ: left-click it.`;
       if (!coach.took) return touchUI ? `② <b>Tap</b> a glowing block for your odds. <b>Tap again</b> to hit it.` : `② <b>Hit</b> a glowing block: right-click it. The % is your chance to win.`;
       if (anyMove) return `③ Keep taking blocks while you have fresh goons.`;
-      return `④ Out of fresh goons. Press <b>End Night</b> (${K('Space')}) to get paid.`;
+      return touchUI ? `④ Out of fresh goons. Tap <b>End Night</b> to get paid.` : `④ Out of fresh goons. Press <b>End Night</b> (${K('Space')}) to get paid.`;
     }
     if (n === 2) { // teach the paper (WO-20261211-1005-2): only ever name a block you own or border
       const on = myIntent(), race = !on && openIntents().find(it => S.tiles[it.tile].owner < 0 && bordersMe(it.tile));
@@ -926,26 +934,26 @@
       if (on) return `📰 ${boss} hits <b class="ilink" data-tile="${t.id}">your ${esc(bare(t))}</b> tonight. Stack goons there or tip off the paper.`;
       return `📰 ${boss}'s after <b class="ilink" data-tile="${t.id}">${esc(tileName(t))}</b>, next to you. Take it first.`;
     }
-    if (n === 3 && !coach.built) return `Select a block deep in your turf. Press ${K('K')} for a racket: ${S.cfg.business.racket.incomeMult}× income.`;
+    if (n === 3 && !coach.built) return touchUI ? `Tap a block deep in your turf, then tap <b>Racket</b>: ${S.cfg.business.racket.incomeMult}× income.` : `Select a block deep in your turf. Press ${K('K')} for a racket: ${S.cfg.business.racket.incomeMult}× income.`;
     return null;
   }
   function renderHint() {
     let h;
     if (!S) h = '';
-    else if (S.over) h = 'Game over. ' + K('N') + ' for a new game.';
-    else if (!me().alive) h = 'You got whacked. ' + K('N') + ' for a new game.';
-    else if (aiBusy) h = `${S.players[S.current].name} is moving. Hold ${K('Space')} or press Skip to fast-forward.`;
+    else if (S.over) h = 'Game over.' + (touchUI ? '' : ' ' + K('N') + ' for a new game.');
+    else if (!me().alive) h = 'You got whacked.' + (touchUI ? '' : ' ' + K('N') + ' for a new game.');
+    else if (aiBusy) h = touchUI ? `${S.players[S.current].name} is moving. Tap Skip to fast-forward.` : `${S.players[S.current].name} is moving. Hold ${K('Space')} or press Skip to fast-forward.`;
     else if (sel < 0) {
       const anyFresh = Engine.owned(S, HUMAN).some(t => Engine.fresh(t) > 0);
       h = anyFresh ? (touchUI ? `Tap one of your blocks. End Night when you're done.` : `Left-click one of your blocks. ${K('Space')} ends the night.`)
-                   : `All your goons are tired. Select a block to hire or build, or press ${K('Space')} to end the night.`;
+                   : touchUI ? `All your goons are tired. Tap a block to hire or build, or tap End Night.` : `All your goons are tired. Select a block to hire or build, or press ${K('Space')} to end the night.`;
     } else {
       const t = S.tiles[sel], f = Engine.fresh(t);
       h = f ? (touchUI ? `Tap a glowing block twice to send ${sendCount(t)}. − + change how many.` : `Right-click a glowing block to send ${sendCount(t)}. Scroll to change how many. ${K('R')} hires.`)
-            : `No fresh goons here. ${K('R')} hires one for $${hireCost(t)}.`;
+            : touchUI ? `No fresh goons here. Tap +1 goon to hire one for $${hireCost(t)}.` : `No fresh goons here. ${K('R')} hires one for $${hireCost(t)}.`;
     }
     const tc = tipCoachLine();
-    let c = tc || coachLine();
+    let c = baitLine() || tc || coachLine();
     const cp = c && /data-tile="(\d+)"/.exec(c), cpId = cp ? +cp[1] : -1;
     if (cpId !== coachPulse) { coachPulse = cpId; if (S && tileEls.length) renderBoard(); }
     const firstSteps = coach && S.night === 1 && !coach.took;
@@ -1150,7 +1158,7 @@
       const hqIt = hqT && openIntents().find(it => it.tile === hqT.id), onYou = myIntent();
       if (hqIt) flashHint(`⚠ The paper says ${S.players[hqIt.pid].name} is coming for your 🎩 HQ tonight. Hire there${touchUI ? '' : ` (${K('R')})`} or keep goons home.`);
       else if (onYou) flashHint(`⚠ The paper says ${S.players[onYou.pid].name} is coming for your ${bare(S.tiles[onYou.tile])} tonight. Stack goons there, hit first or tip off the paper.`);
-      else if (hqT && threatened().has(hqT.id)) flashHint(`⚠ Your 🎩 HQ is under threat (${pct(threatened().get(hqT.id))}). Hire there (${K('R')}) or keep goons home.`);
+      else if (hqT && threatened().has(hqT.id)) flashHint(`⚠ Your 🎩 HQ is under threat (${pct(threatened().get(hqT.id))}). Hire there${touchUI ? '' : ` (${K('R')})`} or keep goons home.`);
       else if (th) flashHint(`⚠ ${th} of your blocks ${th > 1 ? 'are' : 'is'} under threat. Reinforce or strike first.`);
     }
     nightRecap = null;
@@ -1278,7 +1286,7 @@
     const howto = `<ul>
       <li><b>Take blocks.</b> Select your block, then hit a glowing neighbour (right-click, or tap it twice). Each side adds a die, and the tooltip shows your <b style="color:var(--win)">WIN %</b>. Scroll to send more goons. Win by ${c.combat.momentumMargin}+ and the crew is <b>🔥 on a roll</b>: it can attack again.</li>
       <li><b>Score in eras.</b> ${E.count} eras of ${E.nights} nights. Each era ends with ★ for turf rank (${E.turf.join('/')}) and income rank (${E.income.join('/')}). A rival HQ is worth +${c.hqFall.points}★. Most ★ wins, or own ${Math.round(c.victory.dominance * 100)}% of the city to win on the spot.</li>
-      <li><b>Spend.</b> <kbd>R</kbd> hires a goon ($${c.economy.recruitCost}). <kbd>K</kbd> builds a racket ($${B.racket.cost}): ${B.racket.incomeMult}× income, but whoever takes the block loots $${B.racket.loot}.</li>
+      <li><b>Spend.</b> ${touchUI ? '<b>+1 goon</b>' : '<kbd>R</kbd>'} hires a goon ($${c.economy.recruitCost}). ${touchUI ? '<b>Racket</b>' : '<kbd>K</kbd>'} builds a racket ($${B.racket.cost}): ${B.racket.incomeMult}× income, but whoever takes the block loots $${B.racket.loot}.</li>
       <li><b>Stay connected.</b> Only blocks linked to your HQ pay. Past ${c.economy.overheadFrom} blocks, each one costs $${c.economy.overhead} a night in payroll. 🌉 Bridges are the only way over the river.</li>
       <li><b>Read the paper.</b> It names the block each rival goes for tonight, before you move. Once a night, <b>Tip off</b> ($${c.intents ? c.intents.tipCost : 6}) sends a rival who's after you onto another boss. A 📜 contract pays $${ce.cash} and ${ce.points}★ to whoever holds the marked block at dawn.</li>
     </ul>`;
