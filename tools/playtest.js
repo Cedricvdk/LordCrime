@@ -6,8 +6,9 @@
 //
 //    node tools/playtest.js [--out=DIR] [--nights=6] [--seed=42]
 //                           [--diff=normal] [--w=1366] [--h=768] [--fresh]
-//                           [--profile=grabber|newbie|builder] [--every]
+//                           [--profile=grabber|newbie|builder|reader] [--every] [--noskip]
 //  --every   also screenshot the start of every night (catches HQ falls, era cards)
+//  --noskip  watch the rivals' nights at normal speed (default for reader) so rivalMs means something
 //  --touch   play like a phone: touch-enabled mobile context, taps only (no keyboard,
 //            no right-click): tap a block, tap a target twice, tap panel buttons
 //
@@ -15,6 +16,12 @@
 //    grabber  hires on the front line, attacks anything >= 55%
 //    newbie   timid: only attacks >= 80%, hires one goon at a time
 //    builder  economy first: builds rackets inside its turf
+//    reader   reads the paper: tips off when it can, stacks goons on any of its blocks a rival names,
+//             never draws goons out of a named block, attacks only >= 70%
+//
+//  Always screenshotted when they show up: a CALLED IT / SCARED OFF stamp and an HQ-falls banner
+//  (with a check for elements past the viewport edge). log.json also has rivalMs (how long each
+//  night's rival phase took, skipped or not) and intents (who, block, outcome) per night.
 //
 //  --fresh   wipe localStorage first (a true first-time player)
 //  Output: DIR/NN-name.png screenshots and DIR/log.json (per-night state,
@@ -33,8 +40,10 @@ const PROFILES = {
   grabber: { minWin: 0.55, hireBig: 20, hireMin: 8, build: null },
   newbie:  { minWin: 0.80, hireBig: 999, hireMin: 10, build: null },
   builder: { minWin: 0.65, hireBig: 30, hireMin: 14, build: ['k'] },
+  reader:  { minWin: 0.70, hireBig: 15, hireMin: 3, build: null, reader: true, noskip: true },
 };
 const PROF_NAME = arg('profile', 'grabber'), PROF = PROFILES[PROF_NAME] || PROFILES.grabber;
+const NOSKIP = !!arg('noskip', false) || !!PROF.noskip;
 const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html') + '?seed=' + SEED; // the start card's main button plays ?seed=
 
 (async () => {
@@ -42,7 +51,52 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html') + '?seed='
   fs.readdirSync(OUT).filter(f => f.endsWith('.png')).forEach(f => fs.unlinkSync(path.join(OUT, f)));
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: W, height: H }, hasTouch: TOUCH, isMobile: TOUCH });
-  const log = { profile: PROF_NAME, seed: SEED, difficulty: DIFF, viewport: [W, H], touch: TOUCH, errors: [], nights: [], shots: [] };
+  const log = { profile: PROF_NAME, seed: SEED, difficulty: DIFF, viewport: [W, H], touch: TOUCH, skip: !NOSKIP, errors: [], nights: [], shots: [], rivalMs: [], intents: [], tipOffs: [] };
+  // in-page watcher (every page load): times each rival phase, keeps each night's intents with their final status,
+  // and queues the payoff moments (stamp, HQ-falls banner) so the loop below can screenshot them while they show
+  await page.addInitScript(() => {
+    const W = window.__pt = { rival: [], intents: [], moments: [], t0: 0, its: null, seenEl: new WeakSet() };
+    const nameOf = (S, id) => { const t = S.tiles[id]; if (!t) return '?'; return t.name || ((S.cfg.tiles[t.type] || {}).label || t.type) + ' #' + id; };
+    const keep = (S, its) => Object.keys(its).forEach(k => { const it = its[k]; W.intents.push({ night: it.night != null ? it.night : W.itsNight, who: (S.players[it.pid] || {}).name, pid: it.pid, block: nameOf(S, it.tile), tile: it.tile, kind: it.kind, owner: it.owner, status: it.status, tipped: it.tipped ? it.from : undefined }); });
+    W.flush = () => { const S = window.TurfUI.state; if (W.its && W.itsS === S) keep(S, W.its); W.its = null; };
+    setInterval(() => {
+      const U = window.TurfUI, S = U && U.state; if (!S) return;
+      if (U.aiBusy && !W.t0) { W.t0 = performance.now(); W.night = S.night; }
+      if (!U.aiBusy && W.t0) { W.rival.push({ night: W.night, ms: Math.round(performance.now() - W.t0) }); W.t0 = 0; }
+      if (S.intents !== W.its) { if (W.its && W.itsS === S) keep(S, W.its); W.its = S.intents; W.itsS = S; W.itsNight = S.night; }
+      document.querySelectorAll('.fx-stamp, .fx-banner.go').forEach(el => {
+        if (W.seenEl.has(el) && !el.classList.contains('fx-banner')) return;
+        const txt = el.innerText.replace(/\s+/g, ' ').trim();
+        if (+getComputedStyle(el).opacity < 0.6) return;
+        if (el.classList.contains('fx-banner')) { if (!/HQ FALLS|FINISHED/.test(txt) || W.lastBanner === txt + S.night) return; W.lastBanner = txt + S.night; }
+        W.seenEl.add(el); W.moments.push({ kind: el.classList.contains('fx-stamp') ? 'stamp' : 'banner', text: txt, night: S.night });
+      });
+    }, 30);
+  });
+  // visible elements past the left/right edge of the viewport (SVG innards skipped: the map clips itself)
+  const offscreen = () => page.evaluate(() => [...document.querySelectorAll('body *')].filter(el => {
+    if (el.ownerSVGElement) return false;
+    const cs = getComputedStyle(el); if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < 0.1) return false;
+    if (el.closest('.hidden, .fx-confetti')) return false;
+    const r = el.getBoundingClientRect(); if (!r.width || !r.height) return false;
+    let L = r.left, R = r.right; // what an overflow-clipping ancestor leaves visible
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      const ps = getComputedStyle(p); if (ps.overflowX === 'visible') continue;
+      const pr = p.getBoundingClientRect(); L = Math.max(L, pr.left); R = Math.min(R, pr.right);
+    }
+    return R > L && (L < -1 || R > innerWidth + 1);
+  }).map(el => (el.id ? '#' + el.id : el.tagName.toLowerCase() + '.' + [...el.classList].join('.')) + ' ' + Math.round(el.getBoundingClientRect().left) + '..' + Math.round(el.getBoundingClientRect().right)));
+  const moments = async () => {
+    const m = await page.evaluate(() => window.__pt ? window.__pt.moments.splice(0) : []);
+    for (const x of m) {
+      const name = x.kind === 'stamp' ? x.text.replace(/^THE NIGHT EDITION /i, '').split(' ').slice(0, 2).join('-').toLowerCase().replace(/[^a-z-]/g, '') : 'hq-falls';
+      const f = `${String(++n).padStart(2, '0')}-${name}-n${x.night}.png`;
+      await page.screenshot({ path: path.join(OUT, f) });
+      const off = await offscreen();
+      log.shots.push({ file: f, note: x.text, offscreen: off });
+      log.moments = (log.moments || []).concat([{ ...x, file: f, offscreen: off.length }]);
+    }
+  };
   page.on('pageerror', e => log.errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') log.errors.push(m.text()); });
   let n = 0;
@@ -87,6 +141,7 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html') + '?seed='
   const clickTile = async (id, button) => {
     const p = await page.evaluate(i => TurfUI.point(i), id);
     if (TOUCH) { // touch: tap your block to select (a tap on the selected one lets go); tap a target once for the odds, again to commit
+      if (button === moveBtn && button !== 'left' && await page.evaluate(i => TurfUI.state.tiles[i].owner === 0, id)) { await tapAt(p.x, p.y); armed = -1; return; } // your own block: one tap moves
       if (button === moveBtn && button !== 'left') { if (armed !== id) { await tapAt(p.x, p.y); await page.waitForTimeout(120); } await tapAt(p.x, p.y); armed = -1; return; }
       if (await page.evaluate(() => TurfUI.sel) !== id) await tapAt(p.x, p.y);
       armed = -1; return;
@@ -98,17 +153,19 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html') + '?seed='
   const hoverTile = async id => { const p = await page.evaluate(i => TurfUI.point(i), id); if (TOUCH) { await tapAt(p.x, p.y); armed = id; } else await page.mouse.move(p.x, p.y); }; // touch: the first tap on a target shows the odds
 
   // pick this night's attacks: best odds first, only decent ones
-  const plan = () => page.evaluate(() => {
+  const plan = (keep = []) => page.evaluate(keep => {
     const S = TurfUI.state, out = [];
     Engine.owned(S, 0).forEach(t => {
-      if (Engine.fresh(t) <= 0) return;
+      if (Engine.fresh(t) <= 0 || keep.includes(t.id)) return;
       Engine.targetsFrom(S, 0, t.id).forEach(to => {
         const n = Engine.fresh(t), pv = Engine.previewMove(S, 0, t.id, to, n);
         if (pv.ok && pv.kind !== 'move') out.push({ from: t.id, to, winP: pv.winP, kind: pv.kind });
       });
     });
     return out.sort((a, b) => b.winP - a.winP)[0] || null;
-  });
+  }, keep);
+  // the blocks of ours the paper names tonight (open intents)
+  const named = () => page.evaluate(() => { const S = TurfUI.state; return Object.values(S.intents || {}).filter(it => it.status === 'open' && S.tiles[it.tile].owner === 0).map(it => it.tile); });
   const snapshot = () => page.evaluate(() => {
     const S = TurfUI.state, p = S.players[0];
     return { night: S.night, cash: p.cash, blocks: Engine.owned(S, 0).length, points: p.points, event: S.event, nextEvent: S.nextEvent, over: S.over,
@@ -120,15 +177,53 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html') + '?seed='
     for (let i = 0; i < 400; i++) {
       if (await overlayOpen()) { await shot('overlay-n' + night, 'a card popped up'); await press('#ovGo'); await page.waitForTimeout(300); }
       if (await page.evaluate(() => TurfUI.myTurn || TurfUI.state.over)) break;
-      if (await page.isVisible('#skipBtn')) await press('#skipBtn').catch(() => {});
-      await page.waitForTimeout(150);
+      await moments();
+      if (!NOSKIP && await page.isVisible('#skipBtn')) await press('#skipBtn').catch(() => {});
+      await page.waitForTimeout(NOSKIP ? 60 : 150);
     }
     if (await page.evaluate(() => TurfUI.state.over)) break;
-    await page.waitForTimeout(900); // era cards open ~0.7 s after the rivals finish
+    for (let i = 0; i < 9; i++) { await moments(); await page.waitForTimeout(100); } // era cards open ~0.7 s after the rivals finish
     if (await overlayOpen()) { await shot('overlay-n' + night, 'a card popped up'); await press('#ovGo'); await page.waitForTimeout(300); }
     if (arg('every', false)) await shot('start-n' + night, 'start of night ' + night);
     const acts = [];
     const st0 = await snapshot();
+    let keep = [];
+    if (PROF.reader) {
+      // 1. tip off the paper (WO-20261211-1005-1, systems-designer). Use the UI button once it exists, else the engine call.
+      const btn = await page.evaluate(() => { const b = [...document.querySelectorAll('button')].find(b => /tip.?off/i.test(b.textContent) && b.offsetParent && !b.disabled); if (b && !b.id) b.id = 'ptTipBtn'; return b ? b.id : null; });
+      if (btn) { await press('#' + btn); await page.waitForTimeout(300); log.tipOffs.push({ night, via: 'button' }); acts.push('tip-off (button)'); }
+      else {
+        const r = await page.evaluate(() => {
+          const S = TurfUI.state;
+          if (typeof Engine.tipOffOptions !== 'function' || typeof Engine.tipOff !== 'function') return { missing: true };
+          const opts = [].concat(Engine.tipOffOptions(S, 0) || []); // [{rival, tile, ok, reason, cost, to}]
+          if (!opts.length) return { none: true };
+          const o = opts.find(o => o.ok); if (!o) return { ok: false, rival: (S.players[opts[0].rival] || {}).name, tile: opts[0].tile, res: opts[0].reason };
+          const res = Engine.tipOff(S, 0, o.rival); TurfUI.render();
+          return { ok: !!(res && res.ok), rival: S.players[o.rival].name, tile: o.tile, to: res && res.tile, res: res && res.reason };
+        });
+        if (r.missing) log.tipOffMissing = true;
+        else if (!r.none) { log.tipOffs.push({ night, via: 'engine', ...r }); acts.push(`tip-off ${r.rival} off ${r.tile}${r.ok ? ' onto ' + r.to : ': ' + r.res}`); if (r.ok && !log.shots.some(x => x.file.includes('tipoff'))) await shot('tipoff', 'after tipping off the paper'); }
+      }
+      // 2. stack goons on every block of ours the paper names: walk fresh goons in from next door (one tap on a phone), then hire there
+      keep = await named();
+      for (const id of keep) {
+        const srcs = await page.evaluate(([id, keep]) => { const S = TurfUI.state; return Engine.neighbors(S, id).filter(n => { const t = S.tiles[n]; return t.owner === 0 && Engine.fresh(t) > 0 && !keep.includes(n) && !Engine.isHQ(S, t); }); }, [id, keep]);
+        for (const from of srcs) {
+          const g0 = await page.evaluate(i => TurfUI.state.tiles[i].goons, id);
+          await clickTile(from, 'left'); await clickTile(id, moveBtn); await page.waitForTimeout(200);
+          const g1 = await page.evaluate(i => TurfUI.state.tiles[i].goons, id);
+          acts.push(`reinforce ${from}->${id} ${g1 > g0 ? '+' + (g1 - g0) : 'FAILED'}`);
+          if (g1 <= g0) log.ownMoveFailed = (log.ownMoveFailed || 0) + 1;
+          await deselect();
+        }
+        await clickTile(id, 'left');
+        for (let k = 0; k < 6; k++) { const c = (await snapshot()).cash; if (c >= PROF.hireBig) await hire(true); else if (c >= PROF.hireMin) await hire(false); else break; await page.waitForTimeout(80); }
+        acts.push('stack at ' + id);
+        if (!log.shots.some(x => x.file.includes('stacked'))) await shot('stacked', 'goons stacked on a block the paper names');
+        await deselect();
+      }
+    }
     // builder: put a business on an interior block (no enemy next door)
     if (PROF.build) {
       const inner = await page.evaluate(() => {
@@ -166,7 +261,7 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html') + '?seed='
       await deselect();
     }
     for (let k = 0; k < 6; k++) {
-      const a = await plan();
+      const a = await plan(keep);
       if (!a || a.winP < PROF.minWin) break;
       await clickTile(a.from, 'left');
       if (night === 1 && k === 0) await shot('selected', 'own block selected: targets glow, send panel shows');
@@ -175,6 +270,7 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html') + '?seed='
       await clickTile(a.to, moveBtn);
       acts.push(`${a.kind} ${a.from}->${a.to} @${Math.round(a.winP * 100)}%`);
       await page.waitForTimeout(250);
+      await moments();
       if (night === 1 && k === 0) await shot('after-fight', 'right after the first fight');
     }
     // spend leftover cash on goons at a frontline block
@@ -187,11 +283,17 @@ const INDEX = 'file://' + path.resolve(__dirname, '..', 'index.html') + '?seed='
     await page.waitForTimeout(300);
     if (night === 1) await shot('rivals-moving', 'rivals take their turns');
   }
-  await page.waitForTimeout(500);
+  for (let i = 0; i < 40 && await page.evaluate(() => TurfUI.aiBusy); i++) { await moments(); await page.waitForTimeout(100); } // let the last rival phase finish
+  await moments();
   await shot('final', 'where the game stands at the end of the run');
+  const pt = await page.evaluate(() => { const W = window.__pt; W.flush(); return { rival: W.rival, intents: W.intents }; });
+  log.rivalMs = pt.rival; log.intents = pt.intents;
   fs.writeFileSync(path.join(OUT, 'log.json'), JSON.stringify(log, null, 2));
   console.log(`playtest: ${log.nights.length} nights, ${log.shots.length} screenshots, ${log.errors.length} console errors -> ${OUT}`);
   console.log(`map: ${log.svgBox.w}x${log.svgBox.h}${log.svgBox.rotated ? ' (rotated)' : ''}, blocks by night: ${log.nights.map(x => x.blocks).join(' ')}`);
+  if (log.rivalMs.length) console.log(`rivalMs by night: ${log.rivalMs.map(r => r.ms).join(' ')}${NOSKIP ? '' : ' (skipped)'}, max ${Math.max(...log.rivalMs.map(r => r.ms))}`);
+  const st = {}; log.intents.forEach(i => { const k = (i.owner === 0 ? 'on you ' : '') + i.status; st[k] = (st[k] || 0) + 1; });
+  console.log(`intents: ${log.intents.length} (${Object.entries(st).map(([k, v]) => v + ' ' + k).join(', ')}), moments: ${(log.moments || []).map(m => m.text.slice(0, 40) + (m.offscreen ? ` [${m.offscreen} OFFSCREEN]` : '')).join(' | ') || 'none'}${log.tipOffMissing ? ', tip-off: not in the engine yet' : ''}${log.ownMoveFailed ? `, ${log.ownMoveFailed} own-block moves FAILED` : ''}`);
   if (log.errors.length) console.log('errors:', log.errors.slice(0, 5));
   await browser.close();
 })().catch(e => { console.error(e); process.exit(1); });

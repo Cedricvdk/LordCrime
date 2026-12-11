@@ -396,8 +396,8 @@ body.hide-build #bizRow { display: none; }
   #logBtn { display: block; width: auto; align-self: flex-start; padding: 6px 12px; font-size: 13px; }
   #log { display: none; }
   body.show-log #log { display: flex; flex: none; max-height: 34vh; overflow-y: auto; justify-content: flex-start; }
-  /* the send panel docks to the bottom of the screen */
-  #sendPanel { position: fixed; left: 0 !important; right: 0; top: auto !important; bottom: 0; width: auto; z-index: 30; border-radius: 10px 10px 0 0; padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px)); gap: 6px; }
+  /* the send panel docks to an edge of the map */
+  #sendPanel { position: absolute; left: 4px !important; right: 4px; top: auto; bottom: 4px; width: auto; z-index: 30; border-radius: 10px; padding: 8px 10px; gap: 6px; } /* docked on the map (ui.js renderPanel picks the top or bottom edge): the standings strip stays in view */
   #sendPanel .ptitle { font-size: 15px; }
   #sendPanel button { font-size: 15px; padding: 8px 8px; min-height: 40px; }
   #sendPanel .send button { width: 48px; }

@@ -47,6 +47,13 @@
   border-top: 3px solid var(--pc); border-bottom: 3px solid var(--pc); text-shadow: 0 0 16px var(--pc), 0 2px 0 #000; }
 .fx-banner.big { font-size: clamp(24px, 3vw, 44px); top: 40%; color: var(--pc); text-shadow: 0 0 24px var(--pc), 0 3px 0 #000; letter-spacing: 5px; }
 .fx-banner.go { animation: fxBanner 1.8s cubic-bezier(.2,.8,.2,1) forwards; }
+/* phones: never wider than the screen, wrap long names ("MAMA ROSA'S HQ FALLS — SHE FLEES") instead of clipping (WO-20261211-1005-6) */
+.fx-banner { max-width: 92vw; margin: 0 auto; box-sizing: border-box; }
+@media (max-width: 700px) {
+  .fx-banner { white-space: normal; overflow-wrap: break-word; line-height: 1.15; padding: 6px 12px; letter-spacing: 2px; font-size: 18px;
+    background: linear-gradient(90deg, rgba(5,7,11,.55), rgba(5,7,11,.88) 10%, rgba(5,7,11,.88) 90%, rgba(5,7,11,.55)); }
+  .fx-banner.big { font-size: 23px; letter-spacing: 2.5px; top: 38%; }
+}
 @keyframes fxBanner {
   0% { opacity: 0; transform: translateX(-40%) skewX(-12deg); }
   14% { opacity: 1; transform: none; }

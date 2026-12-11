@@ -14,6 +14,8 @@
     aiTurnPause: 200,      // ms pause at the start of each AI turn (banner)
     aiTurnCap: 3000,       // ms: after this a rival's turn fast-forwards, except fights on your blocks and its announced strike
     aiNightCap: 3400,      // ms: the same for all the rivals' turns together, so a night stays a quick montage
+    aiShowReserve: 700,    // ms of that cap kept for fights on your blocks / announced strikes; past cap - aiCapSlack even those rush,
+    aiCapSlack: 250,       // so the whole rival phase ends inside aiNightCap (WO-20261211-1005-6: it ran to 4.2 s)
     maxAiActions: 120,     // safety cap per AI turn
     logLines: 14,
     threatP: 0.35,         // ⚠ badge when a rival's pooled crews win at least this often
@@ -703,6 +705,12 @@
     const avoid = [box].concat(Engine.targetsFrom(S, HUMAN, sel).map(id => Object.assign(relRect(tileEls[id]), { weight: 3 })));
     const r = placeNear(box, panel.offsetWidth, panel.offsetHeight, avoid);
     panel.style.left = r.x + 'px'; panel.style.top = r.y + 'px';
+    // phones: the panel docks to the map's bottom edge (css), above the hint, paper and standings strip, so they stay
+    // in view; it flips to the top edge when your block sits in the lower half of the map
+    if (window.matchMedia && matchMedia('(max-width: 700px)').matches) {
+      const up = box.y + box.h / 2 > $('boardWrap').clientHeight / 2;
+      panel.style.top = up ? '4px' : 'auto'; panel.style.bottom = up ? 'auto' : '4px';
+    } else panel.style.bottom = '';
   }
 
   function renderTip() {
@@ -964,7 +972,8 @@
         // past the cap: fast-forward, but a fight on your block or the rival's announced strike plays at normal speed
         const it = S.intents && S.intents[pid], to = a.type === 'move' && a.to != null ? S.tiles[a.to] : null;
         const shown = !!to && (to.owner === HUMAN || !!(it && it.status === 'open' && it.tile === to.id));
-        rush = (Date.now() - t0 > UI_CFG.aiTurnCap || Date.now() - night0 > UI_CFG.aiNightCap) && !shown;
+        const late = Date.now() - night0;
+        rush = (Date.now() - t0 > UI_CFG.aiTurnCap || late > UI_CFG.aiNightCap - UI_CFG.aiShowReserve) && !shown || late > UI_CFG.aiNightCap - UI_CFG.aiCapSlack;
         let r;
         try { r = getAI().apply(S, a); } catch (e) { console.warn('AI.apply failed — using fallback AI', e); aiBroken = true; r = { ok: false }; }
         if (!r || !r.ok) fails++;
@@ -973,7 +982,7 @@
         // a grab of a neutral block a beat, hiring half a beat
         const kind = r && r.ok && r.result && r.result.kind, fight = !!kind && kind !== 'move';
         const ms = rush ? 0 : fight && (kind !== 'take' || shown) ? UI_CFG.aiFightDelay : a.type === 'move' || fight ? UI_CFG.aiDelay : UI_CFG.aiDelay / 2;
-        if (!(fast || spaceHeld) && r && r.ok) await wait(ms);
+        if (!(fast || spaceHeld) && r && r.ok) await wait(Math.min(ms, Math.max(0, UI_CFG.aiNightCap - UI_CFG.aiCapSlack - (Date.now() - night0))));
         rush = false;
       }
       rush = false;
@@ -1014,7 +1023,7 @@
     const t = S.tiles[id];
     if (touchUI) hover = id;
     if (touchUI && sel >= 0 && id !== sel && Engine.targetsFrom(S, HUMAN, sel).includes(id)) {
-      if (armed === id) { armed = -1; doMove(id); return; }
+      if (armed === id || t.owner === HUMAN) { armed = -1; doMove(id); return; } // your own block: no odds to read, one tap moves
       armed = id; hover = id; render(); return;
     }
     if (touchUI && id === sel) select(-1);

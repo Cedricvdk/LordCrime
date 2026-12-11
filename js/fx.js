@@ -126,6 +126,8 @@
   function layer(cls, css) { const d = document.createElement('div'); d.className = cls; Object.assign(d.style, css || {}); document.body.appendChild(d); return d; }
   const anim = (el, kf, opt) => el.animate ? el.animate(kf, Object.assign({ fill: 'both' }, opt)) : { finished: Promise.resolve(), set onfinish(f) { f(); } };
   const kill = (el, a) => { a.onfinish = () => el.remove(); };
+  // keep a centred (translate -50%) layer inside the screen: on a phone a block at the edge pushed it off (WO-20261211-1005-6)
+  const inView = el => { const h = el.offsetWidth * 0.56 + 6, x = parseFloat(el.style.left); if (x === x) el.style.left = Math.max(h, Math.min(innerWidth - h, x)) + 'px'; };
 
   function pulse(el, cls, ms) { // restart a CSS animation class
     if (!el) return;
@@ -139,7 +141,7 @@
     if (!el) return;
     opt = opt || {};
     const c = center(el), f = layer('fx-float' + (opt.big ? ' big' : ''), { left: c.x + 'px', top: (c.y + (opt.dy || 0)) + 'px', color: color || '#fff' });
-    f.textContent = text;
+    f.textContent = text; inView(f);
     const rise = reduced() ? 0 : -(opt.rise || 38);
     kill(f, anim(f, [
       { opacity: 0, transform: 'translate(-50%,-50%) scale(.6)' },
@@ -242,6 +244,7 @@
     const box = layer('fx-dice' + (won ? ' won' : ' lost'), { left: c.x + 'px', top: (c.y - c.w * 0.62) + 'px' });
     box.innerHTML = `<span class="a" style="color:${ac}">${FACE(r.a)}</span><span class="vs">vs</span><span class="d" style="color:${dc}">${FACE(r.d)}</span>`
       + `<div class="tot"><b style="color:${won ? '#3ee07a' : '#ff4d5a'}">${r.A}</b> vs ${r.D}</div>`;
+    inView(box);
     const ms = ev.pid === HUMAN || dp === HUMAN ? 900 : 650;
     kill(box, anim(box, [
       { opacity: 0, transform: 'translate(-50%,-50%) scale(.4) rotate(-12deg)' },
@@ -292,6 +295,7 @@
     const box = layer('fx-stamp', { left: x + 'px', top: y + 'px' });
     box.style.setProperty('--pc', p.color);
     box.innerHTML = `<div class="kick">THE NIGHT EDITION</div><b>CALLED IT</b><div class="by"><i></i>${p.name} turned back${t && s.cfg.tiles[t.type] ? ` at the ${s.cfg.tiles[t.type].label}` : ''}</div>`;
+    inView(box);
     const delay = ui.fast ? 100 : 520, ms = ui.fast ? 1700 : 2600, R = 'translate(-50%,-50%) rotate(-7deg)';
     kill(box, anim(box, reduced() ? [{ opacity: 0, transform: R }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.85 }, { opacity: 0, transform: R }] : [
       { opacity: 0, transform: 'translate(-50%,-50%) rotate(-16deg) scale(2.6)' },
